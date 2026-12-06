@@ -1,0 +1,59 @@
+using AiGatewayOrchestrator.Application.DTOs;
+using AiGatewayOrchestrator.Application.Interfaces;
+using Microsoft.AspNetCore.Mvc;
+
+namespace AiGatewayOrchestrator.Api.Controllers;
+
+[ApiController]
+[Route("api/gateway-configurations")]
+[Produces("application/json")]
+public sealed class GatewayConfigurationsController(IGatewayConfigurationApplicationService service) : ControllerBase
+{
+    [HttpPost]
+    [ProducesResponseType(typeof(GatewayConfigurationResponse), StatusCodes.Status201Created)]
+    public async Task<IActionResult> CreateAsync(
+        [FromBody] CreateGatewayConfigurationRequest request,
+        CancellationToken cancellationToken)
+    {
+        var response = await service.CreateAsync(request, cancellationToken);
+        return CreatedAtAction(nameof(GetByIdAsync), new { id = response.Id }, response);
+    }
+
+    [HttpGet]
+    [ProducesResponseType(typeof(IReadOnlyList<GatewayConfigurationResponse>), StatusCodes.Status200OK)]
+    public async Task<IActionResult> GetAllAsync(CancellationToken cancellationToken)
+    {
+        var responses = await service.GetAllAsync(cancellationToken);
+        return Ok(responses);
+    }
+
+    [HttpGet("{id:guid}")]
+    [ProducesResponseType(typeof(GatewayConfigurationResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> GetByIdAsync(Guid id, CancellationToken cancellationToken)
+    {
+        var response = await service.GetByIdAsync(id, cancellationToken);
+        return Ok(response);
+    }
+
+    [HttpPut("{id:guid}")]
+    [ProducesResponseType(typeof(GatewayConfigurationResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> UpdateAsync(
+        Guid id,
+        [FromBody] UpdateGatewayConfigurationRequest request,
+        CancellationToken cancellationToken)
+    {
+        var response = await service.UpdateAsync(id, request, cancellationToken);
+        return Ok(response);
+    }
+
+    [HttpDelete("{id:guid}")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> DeleteAsync(Guid id, CancellationToken cancellationToken)
+    {
+        await service.DeleteAsync(id, cancellationToken);
+        return NoContent();
+    }
+}

@@ -1,0 +1,5 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="..\AiGatewayOrchestrator.Domain\AiGatewayOrchestrator.Domain.csproj" />
+  </ItemGroup>
+</Project>

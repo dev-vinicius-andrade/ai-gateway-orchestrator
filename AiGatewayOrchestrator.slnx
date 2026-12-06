@@ -1,0 +1,9 @@
+<Solution>
+  <Project Path="src/AiGatewayOrchestrator.Domain/AiGatewayOrchestrator.Domain.csproj" />
+  <Project Path="src/AiGatewayOrchestrator.Application/AiGatewayOrchestrator.Application.csproj" />
+  <Project Path="src/AiGatewayOrchestrator.Infrastructure/AiGatewayOrchestrator.Infrastructure.csproj" />
+  <Project Path="src/AiGatewayOrchestrator.Api/AiGatewayOrchestrator.Api.csproj" />
+  <Project Path="tests/AiGatewayOrchestrator.Domain.Tests/AiGatewayOrchestrator.Domain.Tests.csproj" />
+  <Project Path="tests/AiGatewayOrchestrator.Application.Tests/AiGatewayOrchestrator.Application.Tests.csproj" />
+  <Project Path="tests/AiGatewayOrchestrator.Infrastructure.Tests/AiGatewayOrchestrator.Infrastructure.Tests.csproj" />
+</Solution>

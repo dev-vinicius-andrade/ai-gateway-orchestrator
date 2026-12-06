@@ -1,0 +1,156 @@
+using AiGatewayOrchestrator.Domain.Entities;
+using AiGatewayOrchestrator.Domain.Exceptions;
+using AiGatewayOrchestrator.Domain.ValueObjects;
+using AiGatewayOrchestrator.Infrastructure.Persistence;
+using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
+
+namespace AiGatewayOrchestrator.Infrastructure.Tests.Persistence;
+
+public sealed class PostgresGatewayConfigurationRepositoryTests : IDisposable
+{
+    private readonly SqliteConnection _connection;
+    private readonly GatewayDbContext _context;
+    private readonly PostgresGatewayConfigurationRepository _repository;
+
+    public PostgresGatewayConfigurationRepositoryTests()
+    {
+        _connection = new SqliteConnection("DataSource=:memory:");
+        _connection.Open();
+
+        var options = new DbContextOptionsBuilder<GatewayDbContext>()
+            .UseSqlite(_connection)
+            .Options;
+
+        _context = new GatewayDbContext(options);
+        _context.Database.EnsureCreated();
+
+        _repository = new PostgresGatewayConfigurationRepository(_context);
+    }
+
+    public void Dispose()
+    {
+        _context.Dispose();
+        _connection.Dispose();
+    }
+
+    [Fact]
+    public async Task AddAsync_PersistsConfiguration_AndReturnsIt()
+    {
+        var configuration = CreateTestConfiguration("test-config", "api-key", 1);
+
+        var result = await _repository.AddAsync(configuration);
+
+        Assert.Same(configuration, result);
+        var retrieved = await _repository.GetByIdAsync(configuration.Id);
+        Assert.NotNull(retrieved);
+        Assert.Equal(configuration.Name, retrieved!.Name);
+        Assert.Equal(configuration.ProviderType, retrieved.ProviderType);
+        Assert.Equal(configuration.Priority.Value, retrieved.Priority.Value);
+        Assert.Equal(configuration.ModelId, retrieved.ModelId);
+        Assert.Equal(configuration.EffortLevel.Value, retrieved.EffortLevel.Value);
+        Assert.Equal(configuration.UltraMode, retrieved.UltraMode);
+    }
+
+    [Fact]
+    public async Task GetByIdAsync_ReturnsNull_WhenNotFound()
+    {
+        var result = await _repository.GetByIdAsync(Guid.NewGuid());
+
+        Assert.Null(result);
+    }
+
+    [Fact]
+    public async Task GetAllOrderedByPriorityAsync_ReturnsConfigurations_OrderedByPriority()
+    {
+        var low = CreateTestConfiguration("low-priority", "api-key", 3);
+        var high = CreateTestConfiguration("high-priority", "api-key", 1);
+        var medium = CreateTestConfiguration("medium-priority", "api-key", 2);
+
+        await _repository.AddAsync(low);
+        await _repository.AddAsync(high);
+        await _repository.AddAsync(medium);
+
+        var results = await _repository.GetAllOrderedByPriorityAsync();
+
+        Assert.Equal(3, results.Count);
+        Assert.Equal("high-priority", results[0].Name);
+        Assert.Equal("medium-priority", results[1].Name);
+        Assert.Equal("low-priority", results[2].Name);
+    }
+
+    [Fact]
+    public async Task UpdateAsync_ModifiesExistingConfiguration()
+    {
+        var configuration = CreateTestConfiguration("original", "api-key", 1);
+        await _repository.AddAsync(configuration);
+
+        configuration.UpdateModel("new-model-id");
+        configuration.UpdatePriority(Priority.From(5));
+
+        await _repository.UpdateAsync(configuration);
+
+        var updated = await _repository.GetByIdAsync(configuration.Id);
+        Assert.NotNull(updated);
+        Assert.Equal("new-model-id", updated!.ModelId);
+        Assert.Equal(5, updated.Priority.Value);
+    }
+
+    [Fact]
+    public async Task UpdateAsync_ThrowsGatewayNotFoundException_WhenNotExists()
+    {
+        var configuration = CreateTestConfiguration("ghost", "api-key", 1);
+
+        await Assert.ThrowsAsync<GatewayNotFoundException>(
+            () => _repository.UpdateAsync(configuration));
+    }
+
+    [Fact]
+    public async Task DeleteAsync_RemovesConfiguration()
+    {
+        var configuration = CreateTestConfiguration("to-delete", "api-key", 1);
+        await _repository.AddAsync(configuration);
+
+        await _repository.DeleteAsync(configuration.Id);
+
+        var result = await _repository.GetByIdAsync(configuration.Id);
+        Assert.Null(result);
+    }
+
+    [Fact]
+    public async Task DeleteAsync_ThrowsGatewayNotFoundException_WhenNotExists()
+    {
+        await Assert.ThrowsAsync<GatewayNotFoundException>(
+            () => _repository.DeleteAsync(Guid.NewGuid()));
+    }
+
+    [Fact]
+    public async Task RoundTrip_PreservesCredentials()
+    {
+        var credentials = new Dictionary<string, string>
+        {
+            ["apiKey"] = "sk-test-123",
+            ["region"] = "us-east-1"
+        };
+        var configuration = GatewayConfiguration.Create(
+            "cred-test", "api-key", Priority.From(1), "model-1",
+            EffortLevel.Medium, ultraMode: false, credentials);
+
+        await _repository.AddAsync(configuration);
+        var retrieved = await _repository.GetByIdAsync(configuration.Id);
+
+        Assert.NotNull(retrieved);
+        Assert.Equal("sk-test-123", retrieved!.Credentials["apiKey"]);
+        Assert.Equal("us-east-1", retrieved.Credentials["region"]);
+    }
+
+    private static GatewayConfiguration CreateTestConfiguration(string name, string providerType, int priority) =>
+        GatewayConfiguration.Create(
+            name,
+            providerType,
+            Priority.From(priority),
+            "test-model",
+            EffortLevel.Medium,
+            ultraMode: false,
+            new Dictionary<string, string>());
+}

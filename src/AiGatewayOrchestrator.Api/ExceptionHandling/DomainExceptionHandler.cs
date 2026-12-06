@@ -1,0 +1,41 @@
+using System.Diagnostics;
+using AiGatewayOrchestrator.Domain.Exceptions;
+using Microsoft.AspNetCore.Diagnostics;
+using Microsoft.AspNetCore.Mvc;
+
+namespace AiGatewayOrchestrator.Api.ExceptionHandling;
+
+internal sealed class DomainExceptionHandler : IExceptionHandler
+{
+    public async ValueTask<bool> TryHandleAsync(HttpContext httpContext, Exception exception, CancellationToken cancellationToken)
+    {
+        if (exception is not DomainException domainException)
+            return false;
+
+        var problemDetails = MapToProblemDetails(domainException);
+        httpContext.Response.StatusCode = problemDetails.Status!.Value;
+
+        await httpContext.Response.WriteAsJsonAsync(problemDetails, cancellationToken);
+        return true;
+    }
+
+    private static ProblemDetails MapToProblemDetails(DomainException exception)
+    {
+        var (status, title) = exception switch
+        {
+            GatewayNotFoundException => (StatusCodes.Status404NotFound, "Not Found"),
+            InvalidPriorityException => (StatusCodes.Status400BadRequest, "Bad Request"),
+            InvalidEffortLevelException => (StatusCodes.Status400BadRequest, "Bad Request"),
+            NoGatewayProviderFoundException => (StatusCodes.Status400BadRequest, "Bad Request"),
+            AllGatewaysFailedException => (StatusCodes.Status502BadGateway, "Bad Gateway"),
+            _ => (StatusCodes.Status500InternalServerError, "Internal Server Error"),
+        };
+
+        return new ProblemDetails
+        {
+            Status = status,
+            Title = title,
+            Detail = exception.Message,
+        };
+    }
+}

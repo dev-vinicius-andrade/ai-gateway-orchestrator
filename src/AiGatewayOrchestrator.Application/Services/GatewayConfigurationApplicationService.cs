@@ -1,0 +1,95 @@
+using AiGatewayOrchestrator.Application.DTOs;
+using AiGatewayOrchestrator.Application.Interfaces;
+using AiGatewayOrchestrator.Domain.Entities;
+using AiGatewayOrchestrator.Domain.Exceptions;
+using AiGatewayOrchestrator.Domain.Interfaces;
+using AiGatewayOrchestrator.Domain.ValueObjects;
+
+namespace AiGatewayOrchestrator.Application.Services;
+
+public sealed class GatewayConfigurationApplicationService(
+    IGatewayConfigurationRepository repository,
+    IEnumerable<IGatewayProvider> providers) : IGatewayConfigurationApplicationService
+{
+    public async Task<GatewayConfigurationResponse> CreateAsync(
+        CreateGatewayConfigurationRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        var configuration = MapToEntity(request);
+        var saved = await repository.AddAsync(configuration, cancellationToken);
+        return (GatewayConfigurationResponse)saved;
+    }
+
+    public async Task<GatewayConfigurationResponse> GetByIdAsync(Guid id, CancellationToken cancellationToken = default)
+    {
+        var configuration = await FetchOrThrowAsync(id, cancellationToken);
+        return (GatewayConfigurationResponse)configuration;
+    }
+
+    public async Task<IReadOnlyList<GatewayConfigurationResponse>> GetAllAsync(CancellationToken cancellationToken = default)
+    {
+        var configurations = await repository.GetAllOrderedByPriorityAsync(cancellationToken);
+        return configurations.Select(c => (GatewayConfigurationResponse)c).ToList();
+    }
+
+    public async Task<GatewayConfigurationResponse> UpdateAsync(
+        Guid id,
+        UpdateGatewayConfigurationRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        var configuration = await FetchOrThrowAsync(id, cancellationToken);
+        ApplyUpdates(configuration, request);
+        await repository.UpdateAsync(configuration, cancellationToken);
+        return (GatewayConfigurationResponse)configuration;
+    }
+
+    public Task DeleteAsync(Guid id, CancellationToken cancellationToken = default) =>
+        repository.DeleteAsync(id, cancellationToken);
+
+    public async Task<IReadOnlyList<ModelInfoResponse>> ListModelsAsync(
+        string providerType,
+        CancellationToken cancellationToken = default)
+    {
+        var provider = ResolveProviderOrThrow(providerType);
+        var models = await provider.ListModelsAsync(cancellationToken);
+        return models.Select(m => (ModelInfoResponse)m).ToList();
+    }
+
+    private static GatewayConfiguration MapToEntity(CreateGatewayConfigurationRequest request) =>
+        GatewayConfiguration.Create(
+            request.Name,
+            request.ProviderType,
+            Priority.From(request.Priority),
+            request.ModelId,
+            EffortLevel.From(request.EffortLevel),
+            request.UltraMode,
+            request.Credentials);
+
+    private async Task<GatewayConfiguration> FetchOrThrowAsync(Guid id, CancellationToken cancellationToken)
+    {
+        var configuration = await repository.GetByIdAsync(id, cancellationToken);
+        return configuration ?? throw new GatewayNotFoundException(id);
+    }
+
+    private static void ApplyUpdates(GatewayConfiguration configuration, UpdateGatewayConfigurationRequest request)
+    {
+        if (request.Priority.HasValue)
+            configuration.UpdatePriority(Priority.From(request.Priority.Value));
+
+        if (request.ModelId is not null)
+            configuration.UpdateModel(request.ModelId);
+
+        if (request.EffortLevel is not null)
+            configuration.UpdateEffort(EffortLevel.From(request.EffortLevel));
+
+        if (request.UltraMode.HasValue)
+            configuration.ToggleUltraMode(request.UltraMode.Value);
+
+        if (request.Credentials is not null)
+            configuration.UpdateCredentials(request.Credentials);
+    }
+
+    private IGatewayProvider ResolveProviderOrThrow(string providerType) =>
+        providers.FirstOrDefault(p => p.CanHandle(providerType))
+            ?? throw new NoGatewayProviderFoundException(providerType);
+}

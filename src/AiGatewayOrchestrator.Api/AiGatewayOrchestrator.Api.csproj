@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.OpenApi" Version="11.0.0" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\AiGatewayOrchestrator.Domain\AiGatewayOrchestrator.Domain.csproj" />
+    <ProjectReference Include="..\AiGatewayOrchestrator.Application\AiGatewayOrchestrator.Application.csproj" />
+    <ProjectReference Include="..\AiGatewayOrchestrator.Infrastructure\AiGatewayOrchestrator.Infrastructure.csproj" />
+  </ItemGroup>
+</Project>
