@@ -1,0 +1,186 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import { ApiError, HttpApiClient } from "./client";
+import type { CreateGatewayConfigurationRequest, GatewayConfiguration } from "./types";
+
+const gateway: GatewayConfiguration = {
+  id: "gw-1",
+  name: "Primary",
+  providerType: "anthropic-subscription",
+  priority: 1,
+  modelId: "claude-fable-5-2",
+  effortLevel: "high",
+  ultraMode: false,
+  createdAt: "2026-01-01T00:00:00Z",
+  updatedAt: "2026-01-02T00:00:00Z",
+};
+
+function jsonResponse(body: unknown, status = 200, contentType = "application/json") {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { "Content-Type": contentType },
+  });
+}
+
+function problemResponse(problem: Record<string, unknown>, status = 400) {
+  return jsonResponse(problem, status, "application/problem+json");
+}
+
+const client = new HttpApiClient();
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+describe("HttpApiClient", () => {
+  it("lists gateway configurations", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(jsonResponse([gateway]));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(client.listGatewayConfigurations()).resolves.toEqual([gateway]);
+    expect(fetchMock).toHaveBeenCalledWith("/api/gateway-configurations", expect.anything());
+  });
+
+  it("gets a gateway configuration by id with encoding", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(jsonResponse(gateway));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(client.getGatewayConfiguration("gw 1")).resolves.toEqual(gateway);
+    expect(fetchMock).toHaveBeenCalledWith("/api/gateway-configurations/gw%201", expect.anything());
+  });
+
+  it("posts to create and parses the 201 body", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(jsonResponse(gateway, 201));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const req: CreateGatewayConfigurationRequest = {
+      name: "Primary",
+      providerType: "anthropic-subscription",
+      priority: 1,
+      modelId: "claude-fable-5-2",
+      effortLevel: "high",
+      ultraMode: false,
+      credentials: { sessionKey: "abc" },
+    };
+
+    await expect(client.createGatewayConfiguration(req)).resolves.toEqual(gateway);
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toBe("/api/gateway-configurations");
+    expect(init.method).toBe("POST");
+    expect(JSON.parse(init.body)).toEqual(req);
+  });
+
+  it("puts to update and parses the body", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(jsonResponse(gateway));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(client.updateGatewayConfiguration("gw-1", { priority: 2 })).resolves.toEqual(gateway);
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toBe("/api/gateway-configurations/gw-1");
+    expect(init.method).toBe("PUT");
+    expect(JSON.parse(init.body)).toEqual({ priority: 2 });
+  });
+
+  it("resolves undefined on 204 delete", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response(null, { status: 204 }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(client.deleteGatewayConfiguration("gw-1")).resolves.toBeUndefined();
+    expect(fetchMock.mock.calls[0][1].method).toBe("DELETE");
+  });
+
+  it("lists models for a provider type", async () => {
+    const models = [{ id: "m-1", name: "Model 1", supportsUltraMode: false }];
+    const fetchMock = vi.fn().mockResolvedValue(jsonResponse(models));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(client.listModels("api-key")).resolves.toEqual(models);
+    expect(fetchMock).toHaveBeenCalledWith("/api/models/api-key", expect.anything());
+  });
+
+  it("throws ApiError with ProblemDetails detail on plain problem response", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      problemResponse({ status: 404, title: "Not Found", detail: "No such gateway" }, 404),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    const error = await client.getGatewayConfiguration("nope").catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(ApiError);
+    const apiError = error as ApiError;
+    expect(apiError.status).toBe(404);
+    expect(apiError.problem.detail).toBe("No such gateway");
+    expect(apiError.message).toBe("No such gateway");
+  });
+
+  it("maps MVC validation errors shape into the problem", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      problemResponse(
+        {
+          status: 400,
+          title: "One or more validation errors occurred.",
+          errors: { Name: ["Name is required"], Priority: ["Must be >= 1", "Must be <= 100"] },
+        },
+        400,
+      ),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    const error = await client
+      .createGatewayConfiguration({
+        name: "",
+        providerType: "api-key",
+        priority: 0,
+        modelId: "m",
+        effortLevel: "low",
+        ultraMode: false,
+        credentials: {},
+      })
+      .catch((e: unknown) => e);
+    const apiError = error as ApiError;
+    expect(apiError.status).toBe(400);
+    expect(apiError.problem.errors?.Name).toEqual(["Name is required"]);
+    expect(apiError.message).toBe("Name is required");
+  });
+
+  it("falls back to a status message when the error body is not JSON", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response("oops", { status: 500 }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const error = await client.listGatewayConfigurations().catch((e: unknown) => e);
+    const apiError = error as ApiError;
+    expect(apiError.status).toBe(500);
+    expect(apiError.problem).toEqual({});
+    expect(apiError.message).toBe("Request failed with status 500");
+  });
+
+  it("rejects a non-array list payload with a clear ApiError", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(jsonResponse({ items: [gateway] }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const error = await client.listGatewayConfigurations().catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(ApiError);
+    const apiError = error as ApiError;
+    expect(apiError.problem.title).toBe("Malformed response");
+    expect(apiError.message).toContain("GET /api/gateway-configurations");
+    expect(apiError.message).toContain("list of gateway configurations");
+  });
+
+  it("rejects list items that miss required gateway fields", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(jsonResponse([{ id: "gw-2", priority: 2 }]));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const error = await client.listGatewayConfigurations().catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(ApiError);
+    expect((error as ApiError).status).toBe(200);
+    expect((error as ApiError).message).toContain("list of gateway configurations");
+  });
+
+  it("rejects a non-object single gateway payload", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(jsonResponse("not-a-gateway"));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const error = await client.getGatewayConfiguration("gw-1").catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(ApiError);
+    expect((error as ApiError).message).toContain("gateway configuration");
+  });
+});

@@ -1,0 +1,69 @@
+/* Gateway create/edit form: token-driven, flat surfaces, bordered fields. */
+
+.gateway-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+  max-width: 480px;
+}
+
+.gateway-form__form-error {
+  margin: 0;
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--status-error);
+  border-radius: var(--radius-card);
+  color: var(--status-error);
+}
+
+.gateway-form__toggle {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.gateway-form__actions {
+  display: flex;
+  gap: var(--space-3);
+}
+
+.credentials-editor {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  align-items: flex-start;
+}
+
+.credentials-editor__row {
+  display: grid;
+  grid-template-columns: 1fr 1fr auto;
+  gap: var(--space-3);
+  align-items: end;
+  width: 100%;
+}
+
+.credentials-editor__row > div {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.credentials-editor__row input {
+  background: var(--surface-raised);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  color: var(--text-primary);
+  padding: var(--space-2) var(--space-3);
+  font: inherit;
+}
+
+.credentials-editor__row input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+@media (max-width: 560px) {
+  .credentials-editor__row {
+    grid-template-columns: 1fr;
+    align-items: stretch;
+  }
+}

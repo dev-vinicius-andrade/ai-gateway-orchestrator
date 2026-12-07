@@ -1,0 +1,13 @@
+/**
+ * All UI copy lives here, separated from components.
+ */
+export const content = {
+  appTitle: "AI Gateway Orchestrator",
+  navLabel: "Primary",
+  navDashboard: "Dashboard",
+  navGateways: "Gateways",
+  placeholderNotice: "Page coming in the next wave of work packages.",
+  spinnerDefaultLabel: "Loading",
+  retryLabel: "Retry",
+  errorStateTitle: "Something went wrong",
+} as const;

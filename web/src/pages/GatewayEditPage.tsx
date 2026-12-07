@@ -1,0 +1,76 @@
+import { useState } from "react";
+import { useNavigate, useParams } from "react-router-dom";
+
+import { apiClient, ApiError } from "../api/client";
+import { ErrorState } from "../components/ErrorState";
+import { Spinner } from "../components/Spinner";
+import { GatewayForm, type GatewayFormPayload } from "../features/gateway-form/GatewayForm";
+import { gatewayFormContent as content } from "../features/gateway-form/content";
+import { useAsync } from "../hooks/useAsync";
+
+export function GatewayEditPage() {
+  const navigate = useNavigate();
+  const { id } = useParams<{ id: string }>();
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | undefined>();
+
+  const { state, reload } = useAsync(
+    () => apiClient.getGatewayConfiguration(id ?? ""),
+    id,
+  );
+
+  if (id === undefined || state.status === "error") {
+    return (
+      <section className="gateway-page">
+        <h1 className="gateway-page__title">{content.editPageTitle}</h1>
+        <ErrorState
+          error={state.status === "error" ? state.error : new Error("Missing gateway id")}
+          onRetry={reload}
+        />
+      </section>
+    );
+  }
+
+  if (state.status === "loading") {
+    return (
+      <section className="gateway-page" aria-busy="true">
+        <h1 className="gateway-page__title">{content.editPageTitle}</h1>
+        <Spinner label={content.loadingConfig} />
+      </section>
+    );
+  }
+
+  const config = state.data;
+
+  async function handleSave(payload: GatewayFormPayload) {
+    setSaving(true);
+    setSaveError(undefined);
+    try {
+      if (payload.kind === "update") {
+        await apiClient.updateGatewayConfiguration(config.id, payload.request);
+      }
+      navigate("/gateways");
+    } catch (error) {
+      setSaving(false);
+      if (error instanceof ApiError) {
+        // Rethrow so GatewayForm maps the ProblemDetails errors onto fields.
+        throw error;
+      }
+      setSaveError(String(error));
+    }
+  }
+
+  return (
+    <section className="gateway-page">
+      <h1 className="gateway-page__title">{content.editPageTitle}</h1>
+      <GatewayForm
+        config={state.data}
+        fetchModels={(providerType) => apiClient.listModels(providerType)}
+        onSubmit={handleSave}
+        onCancel={() => navigate("/gateways")}
+        submitting={saving}
+        formError={saveError}
+      />
+    </section>
+  );
+}

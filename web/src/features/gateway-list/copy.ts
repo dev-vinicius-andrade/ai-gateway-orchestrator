@@ -1,0 +1,24 @@
+/**
+ * UI copy for the gateway list feature, separated from components.
+ */
+export const gatewayListCopy = {
+  pageTitle: "Gateways",
+  listHeading: "Routing order",
+  listHint:
+    "Gateways are tried in order, priority 1 first. Use the arrows to change the order.",
+  emptyTitle: "No gateways configured",
+  emptyDescription:
+    "Add your first gateway to start routing prompts.",
+  emptyActionLabel: "Add gateway",
+  moveUpLabel: "Move up",
+  moveDownLabel: "Move down",
+  deleteLabel: "Delete",
+  priorityLabel: "Priority",
+  confirmTitle: (name: string) => `Delete ${name}?`,
+  confirmDescription:
+    "This gateway will no longer receive routed prompts. This cannot be undone.",
+  confirmCancelLabel: "Cancel",
+  confirmDeleteLabel: "Delete gateway",
+  missingGatewayNotice:
+    "That gateway was already deleted. The list has been refreshed.",
+} as const;

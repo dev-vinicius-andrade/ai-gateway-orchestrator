@@ -1,0 +1,163 @@
+import { render } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
+import { vi } from "vitest";
+
+import { App } from "../App";
+import type { GatewayConfiguration, ModelInfo } from "../api/types";
+
+export interface FetchLogEntry {
+  method: string;
+  url: string;
+  body?: unknown;
+}
+
+export interface StubOptions {
+  initialConfigs?: GatewayConfiguration[];
+  models?: ModelInfo[];
+  /** Status returned by GET /api/models/{providerType}. */
+  modelsStatus?: number;
+  /** Status returned by POST /api/gateway-configurations. */
+  postStatus?: number;
+  postProblem?: unknown;
+  /** Status returned by PUT /api/gateway-configurations/{id}. */
+  putStatus?: number;
+  putProblem?: unknown;
+  /** When true, POST rejects with a network-level TypeError (fetch failed). */
+  rejectPost?: boolean;
+}
+
+export function jsonResponse(status: number, body: unknown): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { "Content-Type": "application/json" },
+  });
+}
+
+const NOW = "2026-06-01T12:00:00Z";
+
+/**
+ * In-memory implementation of the frozen backend contract, wired to
+ * global.fetch so <App /> exercises every page for real.
+ */
+export function installFetchStub(options: StubOptions = {}) {
+  const log: FetchLogEntry[] = [];
+  const store = new Map<string, GatewayConfiguration>(
+    (options.initialConfigs ?? []).map((config) => [config.id, { ...config }]),
+  );
+  let nextId = 1;
+
+  let hangNext = false;
+
+  const fetchStub = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    const method = init?.method ?? "GET";
+    let body: unknown;
+    if (typeof init?.body === "string") {
+      try {
+        body = JSON.parse(init.body);
+      } catch {
+        body = init.body;
+      }
+    }
+    log.push({ method, url, body });
+    if (hangNext) {
+      hangNext = false;
+      return new Promise<Response>(() => {});
+    }
+
+    if (url === "/api/gateway-configurations") {
+      if (method === "GET") return jsonResponse(200, [...store.values()]);
+      if (method === "POST") {
+        if (options.rejectPost) throw new TypeError("Failed to fetch");
+        if (options.postStatus !== undefined && options.postStatus >= 400) {
+          return jsonResponse(options.postStatus, options.postProblem ?? {});
+        }
+        const config: GatewayConfiguration = {
+          id: `gw-${nextId++}`,
+          createdAt: NOW,
+          updatedAt: NOW,
+          ...(body as Omit<GatewayConfiguration, "id" | "createdAt" | "updatedAt">),
+        };
+        store.set(config.id, config);
+        return jsonResponse(201, config);
+      }
+    }
+
+    const configMatch = url.match(/^\/api\/gateway-configurations\/([^/]+)$/);
+    if (configMatch) {
+      const id = decodeURIComponent(configMatch[1]);
+      if (method === "GET") {
+        return store.has(id)
+          ? jsonResponse(200, store.get(id))
+          : jsonResponse(404, {
+              status: 404,
+              title: "Not Found",
+              detail: `Gateway ${id} not found`,
+            });
+      }
+      if (method === "PUT") {
+        if (options.putStatus !== undefined && options.putStatus >= 400) {
+          return jsonResponse(options.putStatus, options.putProblem ?? {});
+        }
+        if (!store.has(id)) {
+          return jsonResponse(404, {
+            status: 404,
+            title: "Not Found",
+            detail: `Gateway ${id} not found`,
+          });
+        }
+        const merged = {
+          ...store.get(id)!,
+          ...(body as Partial<GatewayConfiguration>),
+          updatedAt: NOW,
+        };
+        store.set(id, merged);
+        return jsonResponse(200, merged);
+      }
+      if (method === "DELETE") {
+        store.delete(id);
+        return new Response(null, { status: 204 });
+      }
+    }
+
+    if (url.startsWith("/api/models/")) {
+      if (options.modelsStatus !== undefined) {
+        return jsonResponse(options.modelsStatus, {
+          status: options.modelsStatus,
+          title: "Provider error",
+          detail: "The provider models endpoint failed",
+        });
+      }
+      return jsonResponse(200, options.models ?? []);
+    }
+
+    return jsonResponse(404, { title: "Not Found" });
+  });
+
+  vi.stubGlobal("fetch", fetchStub);
+
+  return {
+    fetchStub,
+    /** Makes the NEXT request hang forever (simulates a slow network). */
+    hangNextRequest() {
+      hangNext = true;
+    },
+    log,
+    store,
+    requests(method: string, urlPrefix?: string): FetchLogEntry[] {
+      return log.filter(
+        (entry) =>
+          entry.method === method &&
+          (urlPrefix === undefined || entry.url.startsWith(urlPrefix)),
+      );
+    },
+  };
+}
+
+export function renderApp(initialPath: string) {
+  return render(
+    <MemoryRouter initialEntries={[initialPath]}>
+      <App />
+    </MemoryRouter>,
+  );
+}

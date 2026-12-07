@@ -1,0 +1,147 @@
+import { act, renderHook } from "@testing-library/react";
+import { describe, expect, it } from "vitest";
+
+import type { GatewayConfiguration } from "../api/types";
+import { useGatewayForm } from "./useGatewayForm";
+
+const config: GatewayConfiguration = {
+  id: "gw-1",
+  name: "Anthropic",
+  providerType: "anthropic-subscription",
+  priority: 2,
+  modelId: "claude-fable-5-2",
+  effortLevel: "high",
+  ultraMode: true,
+  createdAt: "2026-01-01T00:00:00Z",
+  updatedAt: "2026-01-01T00:00:00Z",
+};
+
+describe("useGatewayForm", () => {
+  it("createRequest sends the full create payload including credentials", () => {
+    const { result } = renderHook(() => useGatewayForm());
+
+    act(() => {
+      result.current.setField("name", "  My gateway  ");
+      result.current.setField("providerType", "api-key");
+      result.current.setField("priority", "3");
+      result.current.setField("modelId", " model-a ");
+      result.current.setField("effortLevel", "low");
+      result.current.setField("ultraMode", true);
+      result.current.setField("credentials", { apiKey: "secret" });
+    });
+
+    expect(result.current.createRequest()).toEqual({
+      name: "My gateway",
+      providerType: "api-key",
+      priority: 3,
+      modelId: "model-a",
+      effortLevel: "low",
+      ultraMode: true,
+      credentials: { apiKey: "secret" },
+    });
+  });
+
+  it("updateRequest sends only changed fields", () => {
+    const { result } = renderHook(() => useGatewayForm());
+
+    act(() => {
+      result.current.setField("name", config.name);
+      result.current.setField("priority", String(config.priority));
+      result.current.setField("modelId", config.modelId);
+      result.current.setField("effortLevel", config.effortLevel);
+      result.current.setField("ultraMode", config.ultraMode);
+    });
+
+    expect(result.current.updateRequest(config)).toEqual({});
+
+    act(() => {
+      result.current.setField("priority", "5");
+      result.current.setField("ultraMode", false);
+    });
+
+    expect(result.current.updateRequest(config)).toEqual({
+      priority: 5,
+      ultraMode: false,
+    });
+  });
+
+  it("updateRequest omits credentials unless the user entered new values", () => {
+    const { result } = renderHook(() => useGatewayForm());
+
+    act(() => {
+      result.current.setField("name", config.name);
+      result.current.setField("priority", String(config.priority));
+      result.current.setField("modelId", config.modelId);
+      result.current.setField("effortLevel", config.effortLevel);
+      result.current.setField("ultraMode", config.ultraMode);
+    });
+
+    expect(result.current.updateRequest(config).credentials).toBeUndefined();
+
+    act(() => {
+      result.current.setField("credentials", { apiKey: "new-secret" });
+    });
+
+    expect(result.current.updateRequest(config).credentials).toEqual({
+      apiKey: "new-secret",
+    });
+  });
+
+  it("validates required fields, priority and enum membership", () => {
+    const { result } = renderHook(() => useGatewayForm());
+
+    let errors: Record<string, string> = {};
+    act(() => {
+      errors = result.current.validate();
+    });
+
+    act(() => {
+      result.current.setField("priority", "");
+    });
+    act(() => {
+      errors = result.current.validate();
+    });
+
+    expect(Object.keys(errors)).toEqual(expect.arrayContaining(["name", "modelId", "priority"]));
+
+    act(() => {
+      result.current.setField("name", "x");
+      result.current.setField("modelId", "m");
+      result.current.setField("priority", "0");
+    });
+    act(() => {
+      errors = result.current.validate();
+    });
+    expect(errors.priority).toBeDefined();
+
+    act(() => {
+      result.current.setField("priority", "2.5");
+    });
+    act(() => {
+      errors = result.current.validate();
+    });
+    expect(errors.priority).toBeDefined();
+
+    act(() => {
+      result.current.setField("priority", "2");
+    });
+    act(() => {
+      errors = result.current.validate();
+    });
+    expect(errors).toEqual({});
+  });
+
+  it("clears a field error when the field changes", () => {
+    const { result } = renderHook(() => useGatewayForm());
+
+    act(() => {
+      result.current.validate();
+    });
+    expect(result.current.errors.name).toBeDefined();
+
+    act(() => {
+      result.current.setField("name", "now valid");
+    });
+    expect(result.current.errors.name).toBeUndefined();
+  });
+});

@@ -1,0 +1,146 @@
+import type {
+  CreateGatewayConfigurationRequest,
+  GatewayConfiguration,
+  ModelInfo,
+  ProblemDetails,
+  ProviderType,
+  UpdateGatewayConfigurationRequest,
+} from "./types";
+
+function firstMessage(problem: ProblemDetails, status: number): string {
+  const firstValidationError = Object.values(problem.errors ?? {}).flat()[0];
+  return (
+    firstValidationError ??
+    problem.detail ??
+    problem.title ??
+    `Request failed with status ${status}`
+  );
+}
+
+export class ApiError extends Error {
+  readonly status: number;
+  readonly problem: ProblemDetails;
+
+  constructor(status: number, problem: ProblemDetails) {
+    super(firstMessage(problem, status));
+    this.name = "ApiError";
+    this.status = status;
+    this.problem = problem;
+  }
+}
+
+const BASE = "/api";
+
+/**
+ * Minimal boundary check so a malformed payload becomes a recoverable
+ * ApiError instead of crashing pages downstream (e.g. sorting).
+ */
+function isGatewayLike(value: unknown): boolean {
+  if (value === null || typeof value !== "object") return false;
+  const candidate = value as Record<string, unknown>;
+  return (
+    typeof candidate.id === "string" &&
+    typeof candidate.name === "string" &&
+    typeof candidate.priority === "number"
+  );
+}
+
+async function parseProblem(response: Response): Promise<ProblemDetails> {
+  try {
+    const body: unknown = await response.json();
+    if (body && typeof body === "object") return body as ProblemDetails;
+  } catch {
+    // body was empty or not JSON
+  }
+  return {};
+}
+
+async function requestRaw(
+  url: string,
+  init?: RequestInit,
+): Promise<{ status: number; body: unknown }> {
+  const headers = new Headers(init?.headers);
+  if (init?.body !== undefined) headers.set("Content-Type", "application/json");
+
+  const response = await fetch(url, { ...init, headers });
+
+  if (!response.ok) {
+    throw new ApiError(response.status, await parseProblem(response));
+  }
+
+  if (response.status === 204) return { status: response.status, body: undefined };
+
+  return { status: response.status, body: await response.json() };
+}
+
+async function request<T>(url: string, init?: RequestInit): Promise<T> {
+  const { body } = await requestRaw(url, init);
+  return body as T;
+}
+
+function malformedResponse(status: number, endpoint: string, expectation: string): ApiError {
+  return new ApiError(status, {
+    status,
+    title: "Malformed response",
+    detail: `${endpoint} returned an unexpected payload: expected ${expectation}`,
+  });
+}
+
+function json(method: string, body?: unknown): RequestInit {
+  return { method, body: body === undefined ? undefined : JSON.stringify(body) };
+}
+
+export class HttpApiClient {
+  async listGatewayConfigurations(): Promise<GatewayConfiguration[]> {
+    const { status, body } = await requestRaw(`${BASE}/gateway-configurations`);
+    if (!Array.isArray(body) || !body.every(isGatewayLike)) {
+      throw malformedResponse(
+        status,
+        "GET /api/gateway-configurations",
+        "a list of gateway configurations",
+      );
+    }
+    return body as GatewayConfiguration[];
+  }
+
+  async getGatewayConfiguration(id: string): Promise<GatewayConfiguration> {
+    const { status, body } = await requestRaw(
+      `${BASE}/gateway-configurations/${encodeURIComponent(id)}`,
+    );
+    if (!isGatewayLike(body)) {
+      throw malformedResponse(
+        status,
+        "GET /api/gateway-configurations/{id}",
+        "a gateway configuration",
+      );
+    }
+    return body as GatewayConfiguration;
+  }
+
+  createGatewayConfiguration(req: CreateGatewayConfigurationRequest): Promise<GatewayConfiguration> {
+    return request(`${BASE}/gateway-configurations`, json("POST", req));
+  }
+
+  updateGatewayConfiguration(
+    id: string,
+    req: UpdateGatewayConfigurationRequest,
+  ): Promise<GatewayConfiguration> {
+    return request(
+      `${BASE}/gateway-configurations/${encodeURIComponent(id)}`,
+      json("PUT", req),
+    );
+  }
+
+  async deleteGatewayConfiguration(id: string): Promise<void> {
+    await request<void>(
+      `${BASE}/gateway-configurations/${encodeURIComponent(id)}`,
+      json("DELETE"),
+    );
+  }
+
+  listModels(providerType: ProviderType): Promise<ModelInfo[]> {
+    return request(`${BASE}/models/${encodeURIComponent(providerType)}`);
+  }
+}
+
+export const apiClient = new HttpApiClient();

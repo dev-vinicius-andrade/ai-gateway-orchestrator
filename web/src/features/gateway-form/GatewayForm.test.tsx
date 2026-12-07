@@ -1,0 +1,217 @@
+import { useState } from "react";
+
+import { render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import { ApiError } from "../../api/client";
+import type { GatewayConfiguration, ModelInfo, ProviderType } from "../../api/types";
+import { GatewayForm, type GatewayFormPayload } from "./GatewayForm";
+
+const listModelsMock = vi.hoisted(() => vi.fn());
+
+vi.mock("../../api/client", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../api/client")>();
+  return { ...actual, apiClient: { ...actual.apiClient, listModels: listModelsMock } };
+});
+
+const models: ModelInfo[] = [
+  { id: "model-a", name: "Model A", supportsUltraMode: true },
+  { id: "model-b", name: "Model B", supportsUltraMode: false },
+];
+
+const config: GatewayConfiguration = {
+  id: "gw-1",
+  name: "Anthropic",
+  providerType: "anthropic-subscription",
+  priority: 2,
+  modelId: "model-a",
+  effortLevel: "high",
+  ultraMode: true,
+  createdAt: "2026-01-01T00:00:00Z",
+  updatedAt: "2026-01-01T00:00:00Z",
+};
+
+const noop = (): void => {};
+
+beforeEach(() => {
+  listModelsMock.mockReset();
+  listModelsMock.mockResolvedValue(models);
+});
+
+function Harness(props: {
+  config?: GatewayConfiguration;
+  onSubmit(payload: GatewayFormPayload): Promise<void>;
+}) {
+  const [submitting, setSubmitting] = useState(false);
+  return (
+    <GatewayForm
+      config={props.config}
+      fetchModels={(type: ProviderType) => listModelsMock(type)}
+      onSubmit={async (payload) => {
+        setSubmitting(true);
+        await props.onSubmit(payload);
+        setSubmitting(false);
+      }}
+      onCancel={noop}
+      submitting={submitting}
+    />
+  );
+}
+
+async function waitForModels() {
+  await screen.findByRole("option", { name: "Model A" });
+}
+
+async function fillValidCreateForm(user: ReturnType<typeof userEvent.setup>) {
+  await waitForModels();
+  await user.type(screen.getByLabelText("Name"), "My gateway");
+  await user.type(screen.getByLabelText("Priority"), "3");
+  await user.selectOptions(screen.getByRole("combobox", { name: "Model" }), "model-a");
+}
+
+describe("GatewayForm (create)", () => {
+  it("submits the full create request including credentials and providerType", async () => {
+    const user = userEvent.setup();
+    const onSubmit = vi.fn().mockResolvedValue(undefined);
+    render(<Harness onSubmit={onSubmit} />);
+
+    await waitForModels();
+    await user.type(screen.getByLabelText("Name"), "My gateway");
+    await user.clear(screen.getByLabelText("Priority"));
+    await user.type(screen.getByLabelText("Priority"), "3");
+    await user.selectOptions(screen.getByRole("combobox", { name: "Model" }), "model-a");
+    await user.selectOptions(screen.getByLabelText("Provider type"), "api-key");
+    await user.type(screen.getByLabelText("Key"), "apiKey");
+    await user.type(screen.getByLabelText("Value"), "secret");
+    await user.click(screen.getByRole("button", { name: "Create gateway" }));
+
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
+    expect(onSubmit).toHaveBeenCalledWith({
+      kind: "create",
+      request: {
+        name: "My gateway",
+        providerType: "api-key",
+        priority: 3,
+        modelId: "model-a",
+        effortLevel: "medium",
+        ultraMode: false,
+        credentials: { apiKey: "secret" },
+      },
+    });
+  });
+
+  it("shows validation errors and does not submit when fields are missing", async () => {
+    const user = userEvent.setup();
+    const onSubmit = vi.fn().mockResolvedValue(undefined);
+    render(<Harness onSubmit={onSubmit} />);
+
+    await user.click(screen.getByRole("button", { name: "Create gateway" }));
+
+    expect(await screen.findByText("Name is required.")).toBeInTheDocument();
+    expect(screen.getByText("Model is required.")).toBeInTheDocument();
+    expect(onSubmit).not.toHaveBeenCalled();
+  });
+
+  it("disables ultra mode for a model that does not support it", async () => {
+    const user = userEvent.setup();
+    render(<Harness onSubmit={vi.fn()} />);
+
+    await waitForModels();
+    await user.selectOptions(screen.getByRole("combobox", { name: "Model" }), "model-b");
+
+    const toggle = screen.getByRole("checkbox", { name: "Ultra mode" });
+    expect(toggle).toBeDisabled();
+    expect(screen.getByText("The selected model does not support ultra mode.")).toBeInTheDocument();
+  });
+
+  it("leaves ultra mode free when the model list falls back to manual entry", async () => {
+    listModelsMock.mockRejectedValue(new Error("down"));
+    render(<Harness onSubmit={vi.fn()} />);
+
+    const toggle = await screen.findByRole("checkbox", { name: "Ultra mode" });
+    expect(toggle).toBeEnabled();
+  });
+
+  it("surfaces ProblemDetails errors map on the matching field", async () => {
+    const user = userEvent.setup();
+    const onSubmit = vi.fn().mockRejectedValue(
+      new ApiError(400, {
+        title: "Validation failed",
+        errors: { Priority: ["Priority must be at least 1."] },
+      }),
+    );
+    render(<Harness onSubmit={onSubmit} />);
+
+    await fillValidCreateForm(user);
+    await user.click(screen.getByRole("button", { name: "Create gateway" }));
+
+    expect(await screen.findByText("Priority must be at least 1.")).toBeInTheDocument();
+  });
+});
+
+describe("GatewayForm (edit)", () => {
+  it("renders providerType read-only and prefills fields from the config", () => {
+    render(<Harness config={config} onSubmit={vi.fn()} />);
+
+    const provider = screen.getByLabelText("Provider type") as HTMLSelectElement;
+    expect(provider).toBeDisabled();
+    expect(provider).toHaveValue("anthropic-subscription");
+    expect(screen.getByLabelText("Name")).toHaveValue("Anthropic");
+    expect(screen.getByLabelText("Priority")).toHaveValue(2);
+  });
+
+  it("shows the write-only credentials note and starts empty", () => {
+    render(<Harness config={config} onSubmit={vi.fn()} />);
+
+    expect(screen.getByText(/Stored credentials are never displayed/)).toBeInTheDocument();
+    expect(screen.getByLabelText("Key")).toHaveValue("");
+  });
+
+  it("PUTs only the changed fields and omits credentials untouched", async () => {
+    const user = userEvent.setup();
+    const onSubmit = vi.fn().mockResolvedValue(undefined);
+    render(<Harness config={config} onSubmit={onSubmit} />);
+
+    await waitForModels();
+    await user.clear(screen.getByLabelText("Priority"));
+    await user.type(screen.getByLabelText("Priority"), "5");
+    await user.click(screen.getByRole("button", { name: "Save gateway" }));
+
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
+    expect(onSubmit).toHaveBeenCalledWith({
+      kind: "update",
+      request: { priority: 5 },
+    });
+  });
+
+  it("includes credentials in the update only when new values were entered", async () => {
+    const user = userEvent.setup();
+    const onSubmit = vi.fn().mockResolvedValue(undefined);
+    render(<Harness config={config} onSubmit={onSubmit} />);
+
+    await waitForModels();
+    await user.type(screen.getByLabelText("Key"), "apiKey");
+    await user.type(screen.getByLabelText("Value"), "replaced");
+    await user.click(screen.getByRole("button", { name: "Save gateway" }));
+
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
+    expect(onSubmit).toHaveBeenCalledWith({
+      kind: "update",
+      request: { credentials: { apiKey: "replaced" } },
+    });
+  });
+
+  it("shows the form-level error for a ProblemDetails without an errors map", async () => {
+    const user = userEvent.setup();
+    const onSubmit = vi.fn().mockRejectedValue(
+      new ApiError(409, { title: "Conflict", detail: "Name already exists" }),
+    );
+    render(<Harness config={config} onSubmit={onSubmit} />);
+
+    await waitForModels();
+    await user.click(screen.getByRole("button", { name: "Save gateway" }));
+
+    expect(await screen.findByText("Name already exists")).toBeInTheDocument();
+  });
+});

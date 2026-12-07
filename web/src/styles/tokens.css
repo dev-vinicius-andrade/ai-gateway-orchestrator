@@ -1,0 +1,53 @@
+:root {
+  --bg: #0d1117;
+  --surface: #161b22;
+  --surface-raised: #1c2330;
+  --border: #30363d;
+
+  --accent: #2dd4bf;
+  --accent-muted: rgba(45, 212, 191, 0.16);
+  --accent-text: #0d1117;
+
+  --text-primary: #e6edf3;
+  --text-secondary: #8b949e;
+  --text-muted: #6e7681;
+
+  --status-ok: #3fb950;
+  --status-warn: #d29922;
+  --status-error: #f85149;
+
+  --font-ui: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
+
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-12: 48px;
+
+  --radius-card: 8px;
+  --radius-pill: 999px;
+}
+
+@media (prefers-color-scheme: light) {
+  :root {
+    --bg: #f6f8fa;
+    --surface: #ffffff;
+    --surface-raised: #f0f3f6;
+    --border: #d0d7de;
+
+    --accent: #0d9488;
+    --accent-muted: rgba(13, 148, 136, 0.14);
+    --accent-text: #ffffff;
+
+    --text-primary: #1f2328;
+    --text-secondary: #59636e;
+    --text-muted: #818b98;
+
+    --status-ok: #1a7f37;
+    --status-warn: #9a6700;
+    --status-error: #cf222e;
+  }
+}
