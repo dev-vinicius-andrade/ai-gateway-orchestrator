@@ -42,7 +42,12 @@ Backend (solution `AiGatewayOrchestrator.slnx`, .NET 11):
 - Full stack with PostgreSQL: `docker compose up --build`
 - New EF migration: `dotnet ef migrations add <Name> --project src/AiGatewayOrchestrator.Infrastructure`
 
-Frontend not scaffolded yet.
+Frontend (app in `web/`, Vite + React 19 + TypeScript strict):
+- Install: `cd web && npm install`
+- Dev server (proxies `/api` to localhost:8080): `cd web && npm run dev`
+- Build: `cd web && npm run build`
+- Test: `cd web && npm test` (vitest + @testing-library/react)
+- One test file: `cd web && npx vitest run src/pages/DashboardPage.test.tsx`
 
 ## Project Structure
 
