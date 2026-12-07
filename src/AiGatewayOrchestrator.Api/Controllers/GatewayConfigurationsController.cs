@@ -7,7 +7,9 @@ namespace AiGatewayOrchestrator.Api.Controllers;
 [ApiController]
 [Route("api/gateway-configurations")]
 [Produces("application/json")]
-public sealed class GatewayConfigurationsController(IGatewayConfigurationApplicationService service) : ControllerBase
+public sealed class GatewayConfigurationsController(
+    IGatewayConfigurationApplicationService service,
+    IGatewayRoutingStatusService routingStatusService) : ControllerBase
 {
     [HttpPost]
     [ProducesResponseType(typeof(GatewayConfigurationResponse), StatusCodes.Status201Created)]
@@ -45,6 +47,15 @@ public sealed class GatewayConfigurationsController(IGatewayConfigurationApplica
         CancellationToken cancellationToken)
     {
         var response = await service.UpdateAsync(id, request, cancellationToken);
+        return Ok(response);
+    }
+
+    [HttpGet("{id:guid}/status")]
+    [ProducesResponseType(typeof(GatewayRoutingStatusResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> GetRoutingStatusAsync(Guid id, CancellationToken cancellationToken)
+    {
+        var response = await routingStatusService.GetStatusAsync(id, cancellationToken);
         return Ok(response);
     }
 

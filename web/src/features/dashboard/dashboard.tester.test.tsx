@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -6,18 +6,18 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError, apiClient } from "../../api/client";
 import type { GatewayConfiguration } from "../../api/types";
 import { DashboardPage } from "../../pages/DashboardPage";
-import {
-  deriveRoutingStatus,
-  orderByPriority,
-  summarize,
-} from "./useDashboard";
+import { orderByPriority, summarize } from "./useDashboard";
 
 vi.mock("../../api/client", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../api/client")>()),
-  apiClient: { listGatewayConfigurations: vi.fn() },
+  apiClient: {
+    listGatewayConfigurations: vi.fn(),
+    getGatewayRoutingStatus: vi.fn(),
+  },
 }));
 
 const listGatewayConfigurations = vi.mocked(apiClient.listGatewayConfigurations);
+const getGatewayRoutingStatus = vi.mocked(apiClient.getGatewayRoutingStatus);
 
 function config(overrides: Partial<GatewayConfiguration> = {}): GatewayConfiguration {
   return {
@@ -51,6 +51,13 @@ function tileFor(label: string) {
 
 beforeEach(() => {
   listGatewayConfigurations.mockReset();
+  getGatewayRoutingStatus.mockReset();
+  getGatewayRoutingStatus.mockResolvedValue({
+    gatewayId: "gw-1",
+    providerType: "anthropic-subscription",
+    status: "unknown",
+    checkedAt: null,
+  });
 });
 
 describe("WP-4 tester: duplicate priorities everywhere", () => {
@@ -110,13 +117,16 @@ describe("WP-4 tester: duplicate priorities everywhere", () => {
   });
 });
 
-describe("WP-4 tester: routing status contract", () => {
-  it("derives configured regardless of config shape (placeholder contract)", () => {
-    expect(deriveRoutingStatus(config({ id: "a", priority: 7, ultraMode: true }))).toBe("configured");
-    expect(deriveRoutingStatus(config({ id: "b", effortLevel: "max" }))).toBe("configured");
-  });
-
-  it("marks every present config with a Configured badge on the page", async () => {
+describe("WP-4 tester: routing status contract (live endpoint)", () => {
+  it("marks every card with the probed Reachable badge on the page", async () => {
+    getGatewayRoutingStatus.mockImplementation((id: string) =>
+      Promise.resolve({
+        gatewayId: id,
+        providerType: "anthropic-subscription",
+        status: "reachable",
+        checkedAt: "2026-06-01T12:00:00Z",
+      }),
+    );
     listGatewayConfigurations.mockResolvedValue([
       config({ id: "a", name: "Alpha" }),
       config({ id: "b", name: "Bravo", priority: 2, ultraMode: true }),
@@ -124,7 +134,23 @@ describe("WP-4 tester: routing status contract", () => {
     renderDashboard();
 
     const list = await screen.findByRole("list", { name: "Dashboard" });
-    expect(within(list).getAllByText("Configured")).toHaveLength(2);
+    // The list renders before the probes settle; wait for the probed badges.
+    expect(await within(list).findAllByText("Reachable")).toHaveLength(2);
+  });
+
+  it("probes each gateway id once for its routing status", async () => {
+    listGatewayConfigurations.mockResolvedValue([
+      config({ id: "a", name: "Alpha" }),
+      config({ id: "b", name: "Bravo", priority: 2 }),
+    ]);
+    renderDashboard();
+
+    await screen.findByRole("list", { name: "Dashboard" });
+    await waitFor(() =>
+      expect(getGatewayRoutingStatus).toHaveBeenCalledTimes(2),
+    );
+    expect(getGatewayRoutingStatus).toHaveBeenCalledWith("a");
+    expect(getGatewayRoutingStatus).toHaveBeenCalledWith("b");
   });
 });
 

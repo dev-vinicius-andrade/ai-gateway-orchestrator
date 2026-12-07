@@ -21,8 +21,14 @@ export interface ModelInfo {
 
 export type Credentials = Record<string, string>;
 
-/** Placeholder until a status endpoint exists. */
-export type GatewayRoutingStatus = "unknown" | "configured" | "unreachable";
+export type RoutingStatus = "reachable" | "unreachable" | "unknown";
+
+export interface GatewayRoutingStatus {
+  gatewayId: string;
+  providerType: string;
+  status: RoutingStatus;
+  checkedAt: string | null;
+}
 
 export interface CreateGatewayConfigurationRequest {
   name: string;

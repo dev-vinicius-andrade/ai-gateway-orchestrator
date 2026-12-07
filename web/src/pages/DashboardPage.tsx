@@ -1,13 +1,28 @@
 import { useNavigate } from "react-router-dom";
 
-import "../features/dashboard/dashboard.css";
-
+import type { GatewayConfiguration, RoutingStatus } from "../api/types";
 import { EmptyState } from "../components/EmptyState";
 import { ErrorState } from "../components/ErrorState";
 import { Spinner } from "../components/Spinner";
-import { StatusBadge } from "../components/StatusBadge";
+import { StatusBadge, type StatusBadgeTone } from "../components/StatusBadge";
 import { dashboardContent as content } from "../features/dashboard/content";
-import { deriveRoutingStatus, useDashboard } from "../features/dashboard/useDashboard";
+import "../features/dashboard/dashboard.css";
+import {
+  FALLBACK_STATUS,
+  useDashboard,
+  useRoutingStatus,
+} from "../features/dashboard/useDashboard";
+
+export function statusTone(status: RoutingStatus): StatusBadgeTone {
+  switch (status) {
+    case "reachable":
+      return "ok";
+    case "unreachable":
+      return "error";
+    case "unknown":
+      return "neutral";
+  }
+}
 
 function SummaryTiles({
   total,
@@ -40,6 +55,40 @@ function SummaryTiles({
         <span className="dashboard-tile__value">{ultraEnabled}</span>
       </div>
     </div>
+  );
+}
+
+function GatewayCard({ config }: { config: GatewayConfiguration }) {
+  const status = useRoutingStatus(config.id);
+  const badgeStatus = status.status === "ready" ? status.value : FALLBACK_STATUS;
+
+  return (
+    <li className="dashboard-card">
+      <div className="dashboard-card__header">
+        <h2 className="dashboard-card__name">{config.name}</h2>
+        <StatusBadge tone={statusTone(badgeStatus)}>
+          {content.status[badgeStatus]}
+        </StatusBadge>
+      </div>
+      <dl className="dashboard-card__meta">
+        <div>
+          <dt>{content.labels.priority}</dt>
+          <dd>{config.priority}</dd>
+        </div>
+        <div>
+          <dt>{content.labels.provider}</dt>
+          <dd>{config.providerType}</dd>
+        </div>
+        <div>
+          <dt>{content.labels.model}</dt>
+          <dd>{config.modelId}</dd>
+        </div>
+        <div>
+          <dt>{content.labels.effort}</dt>
+          <dd>{config.effortLevel}</dd>
+        </div>
+      </dl>
+    </li>
   );
 }
 
@@ -97,32 +146,7 @@ export function DashboardPage() {
       />
       <ul className="dashboard__cards" aria-label={content.heading}>
         {orderedConfigs.map((config) => (
-          <li key={config.id} className="dashboard-card">
-            <div className="dashboard-card__header">
-              <h2 className="dashboard-card__name">{config.name}</h2>
-              <StatusBadge tone="neutral">
-                {content.status[deriveRoutingStatus(config)]}
-              </StatusBadge>
-            </div>
-            <dl className="dashboard-card__meta">
-              <div>
-                <dt>{content.labels.priority}</dt>
-                <dd>{config.priority}</dd>
-              </div>
-              <div>
-                <dt>{content.labels.provider}</dt>
-                <dd>{config.providerType}</dd>
-              </div>
-              <div>
-                <dt>{content.labels.model}</dt>
-                <dd>{config.modelId}</dd>
-              </div>
-              <div>
-                <dt>{content.labels.effort}</dt>
-                <dd>{config.effortLevel}</dd>
-              </div>
-            </dl>
-          </li>
+          <GatewayCard key={config.id} config={config} />
         ))}
       </ul>
     </section>

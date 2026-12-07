@@ -1,7 +1,11 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { ApiError, HttpApiClient } from "./client";
-import type { CreateGatewayConfigurationRequest, GatewayConfiguration } from "./types";
+import type {
+  CreateGatewayConfigurationRequest,
+  GatewayConfiguration,
+  GatewayRoutingStatus,
+} from "./types";
 
 const gateway: GatewayConfiguration = {
   id: "gw-1",
@@ -96,6 +100,35 @@ describe("HttpApiClient", () => {
 
     await expect(client.listModels("api-key")).resolves.toEqual(models);
     expect(fetchMock).toHaveBeenCalledWith("/api/models/api-key", expect.anything());
+  });
+
+  it("gets the routing status for a gateway", async () => {
+    const status: GatewayRoutingStatus = {
+      gatewayId: "gw 1",
+      providerType: "anthropic-subscription",
+      status: "reachable",
+      checkedAt: "2026-06-01T12:00:00Z",
+    };
+    const fetchMock = vi.fn().mockResolvedValue(jsonResponse(status));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(client.getGatewayRoutingStatus("gw 1")).resolves.toEqual(status);
+    expect(fetchMock).toHaveBeenCalledWith(
+      "/api/gateway-configurations/gw%201/status",
+      expect.anything(),
+    );
+  });
+
+  it("throws ApiError when the routing status endpoint reports a problem", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      problemResponse({ status: 404, title: "Not Found", detail: "No such gateway" }, 404),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    const error = await client.getGatewayRoutingStatus("nope").catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(ApiError);
+    expect((error as ApiError).status).toBe(404);
+    expect((error as ApiError).message).toBe("No such gateway");
   });
 
   it("throws ApiError with ProblemDetails detail on plain problem response", async () => {

@@ -4,15 +4,22 @@ import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { apiClient } from "../api/client";
-import type { GatewayConfiguration } from "../api/types";
+import type {
+  GatewayConfiguration,
+  GatewayRoutingStatus,
+} from "../api/types";
 import { DashboardPage } from "./DashboardPage";
 
 vi.mock("../api/client", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../api/client")>()),
-  apiClient: { listGatewayConfigurations: vi.fn() },
+  apiClient: {
+    listGatewayConfigurations: vi.fn(),
+    getGatewayRoutingStatus: vi.fn(),
+  },
 }));
 
 const listGatewayConfigurations = vi.mocked(apiClient.listGatewayConfigurations);
+const getGatewayRoutingStatus = vi.mocked(apiClient.getGatewayRoutingStatus);
 
 function config(
   name: string,
@@ -50,6 +57,14 @@ function tileFor(label: string) {
 
 beforeEach(() => {
   listGatewayConfigurations.mockReset();
+  getGatewayRoutingStatus.mockReset();
+  // Default: probe reports unknown, so every card keeps a neutral badge.
+  getGatewayRoutingStatus.mockResolvedValue({
+    gatewayId: "gw-1",
+    providerType: "anthropic-subscription",
+    status: "unknown",
+    checkedAt: null,
+  });
 });
 
 describe("DashboardPage", () => {
@@ -78,7 +93,8 @@ describe("DashboardPage", () => {
         .getAllByRole("heading")
         .map((heading) => heading.textContent),
     ).toEqual(["alpha", "bravo", "charlie"]);
-    expect(within(list).getAllByText("Configured")).toHaveLength(3);
+    // Default status stub reports unknown -> neutral badge on every card.
+    expect(within(list).getAllByText("Unknown")).toHaveLength(3);
   });
 
   it("shows a spinner while loading", () => {
@@ -136,5 +152,49 @@ describe("DashboardPage", () => {
     expect(await screen.findByRole("heading", { name: "bravo" })).toBeInTheDocument();
     expect(tileFor("Gateways")).toHaveTextContent("2");
     expect(tileFor("Ultra enabled")).toHaveTextContent("1");
+  });
+
+  it("shows the reachable badge (positive tone) once the probe resolves", async () => {
+    listGatewayConfigurations.mockResolvedValue([config("alpha", 1)]);
+    getGatewayRoutingStatus.mockResolvedValue({
+      gatewayId: "alpha",
+      providerType: "anthropic-subscription",
+      status: "reachable",
+      checkedAt: "2026-06-01T12:00:00Z",
+    });
+
+    renderDashboard();
+
+    const list = await screen.findByRole("list", { name: "Dashboard" });
+    // The list renders before the probe settles; wait for the probed badge.
+    expect(await within(list).findByText("Reachable")).toHaveClass("status-badge--ok");
+  });
+
+  it("shows the unreachable badge (negative tone) when the probe reports a failure", async () => {
+    listGatewayConfigurations.mockResolvedValue([config("alpha", 1)]);
+    getGatewayRoutingStatus.mockResolvedValue({
+      gatewayId: "alpha",
+      providerType: "anthropic-subscription",
+      status: "unreachable",
+      checkedAt: "2026-06-01T12:00:00Z",
+    });
+
+    renderDashboard();
+
+    const list = await screen.findByRole("list", { name: "Dashboard" });
+    // The list renders before the probe settles; wait for the probed badge.
+    expect(await within(list).findByText("Unreachable")).toHaveClass("status-badge--error");
+  });
+
+  it("keeps the neutral fallback badge while the probe request is in flight", async () => {
+    listGatewayConfigurations.mockResolvedValue([config("alpha", 1)]);
+    getGatewayRoutingStatus.mockImplementation(
+      () => new Promise<GatewayRoutingStatus>(() => {}),
+    );
+
+    renderDashboard();
+
+    const list = await screen.findByRole("list", { name: "Dashboard" });
+    expect(within(list).getByText("Unknown")).toHaveClass("status-badge--neutral");
   });
 });

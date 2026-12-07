@@ -1,26 +1,18 @@
-import { useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 import { apiClient } from "../../api/client";
 import type {
   GatewayConfiguration,
-  GatewayRoutingStatus,
+  RoutingStatus,
 } from "../../api/types";
 import { useAsync } from "../../hooks/useAsync";
 
-/**
- * Derives routing status from configuration data.
- *
- * No live status endpoint exists yet: a gateway whose configuration is
- * present in the backend is considered "configured". The "unknown" and
- * "unreachable" branches are kept for the future endpoint contract but
- * cannot occur while status is derived this way.
- */
-export function deriveRoutingStatus(
-  config: GatewayConfiguration,
-): GatewayRoutingStatus {
-  void config;
-  return "configured";
-}
+export type DashboardStatusState =
+  | { status: "loading" }
+  | { status: "ready"; value: RoutingStatus };
+
+/** Status shown while a probe is loading or after its fetch failed. */
+export const FALLBACK_STATUS: RoutingStatus = "unknown";
 
 export interface DashboardSummary {
   totalGateways: number;
@@ -28,9 +20,7 @@ export interface DashboardSummary {
   ultraEnabledCount: number;
 }
 
-export function summarize(
-  configs: GatewayConfiguration[],
-): DashboardSummary {
+export function summarize(configs: GatewayConfiguration[]): DashboardSummary {
   const ordered = orderByPriority(configs);
 
   return {
@@ -53,6 +43,35 @@ export function orderByPriority(
       a.updatedAt.localeCompare(b.updatedAt) ||
       a.id.localeCompare(b.id),
   );
+}
+
+/**
+ * Fetches the live routing status for one gateway. While the probe is in
+ * flight, or if its request fails, the neutral fallback is shown.
+ */
+export function useRoutingStatus(id: string): DashboardStatusState {
+  const [state, setState] = useState<DashboardStatusState>({
+    status: "loading",
+  });
+
+  useEffect(() => {
+    let cancelled = false;
+    setState({ status: "loading" });
+    apiClient
+      .getGatewayRoutingStatus(id)
+      .then((result) => {
+        if (!cancelled) setState({ status: "ready", value: result.status });
+      })
+      .catch(() => {
+        if (!cancelled)
+          setState({ status: "ready", value: FALLBACK_STATUS });
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [id]);
+
+  return state;
 }
 
 export function useDashboard() {

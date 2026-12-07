@@ -12,6 +12,7 @@ builder.Services.AddInfrastructure(builder.Configuration);
 builder.Services.AddScoped<IGatewayConfigurationApplicationService, GatewayConfigurationApplicationService>();
 builder.Services.AddScoped<IRoutingEngine, RoutingEngine>();
 builder.Services.AddScoped<IContextSummarizer, ContextSummarizer>();
+builder.Services.AddScoped<IGatewayRoutingStatusService, GatewayRoutingStatusService>();
 
 builder.Services.AddExceptionHandler<DomainExceptionHandler>();
 builder.Services.AddProblemDetails();

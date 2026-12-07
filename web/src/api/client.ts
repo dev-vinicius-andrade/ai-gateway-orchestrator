@@ -1,6 +1,7 @@
 import type {
   CreateGatewayConfigurationRequest,
   GatewayConfiguration,
+  GatewayRoutingStatus,
   ModelInfo,
   ProblemDetails,
   ProviderType,
@@ -140,6 +141,12 @@ export class HttpApiClient {
 
   listModels(providerType: ProviderType): Promise<ModelInfo[]> {
     return request(`${BASE}/models/${encodeURIComponent(providerType)}`);
+  }
+
+  getGatewayRoutingStatus(id: string): Promise<GatewayRoutingStatus> {
+    return request(
+      `${BASE}/gateway-configurations/${encodeURIComponent(id)}/status`,
+    );
   }
 }
 

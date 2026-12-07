@@ -10,9 +10,9 @@ export const dashboardContent = {
     ultraEnabled: "Ultra enabled",
   },
   status: {
-    configured: "Configured",
-    unknown: "Unknown",
+    reachable: "Reachable",
     unreachable: "Unreachable",
+    unknown: "Unknown",
   },
   labels: {
     priority: "Priority",

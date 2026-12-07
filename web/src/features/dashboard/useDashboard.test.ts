@@ -1,11 +1,25 @@
-import { describe, expect, it } from "vitest";
+import { renderHook, waitFor } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { GatewayConfiguration } from "../../api/types";
+import { apiClient } from "../../api/client";
+import type {
+  GatewayConfiguration,
+  GatewayRoutingStatus,
+  RoutingStatus,
+} from "../../api/types";
 import {
-  deriveRoutingStatus,
+  FALLBACK_STATUS,
   orderByPriority,
   summarize,
+  useRoutingStatus,
 } from "./useDashboard";
+
+vi.mock("../../api/client", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../api/client")>()),
+  apiClient: { getGatewayRoutingStatus: vi.fn() },
+}));
+
+const getGatewayRoutingStatus = vi.mocked(apiClient.getGatewayRoutingStatus);
 
 function config(name: string, priority: number, ultraMode = false, updatedAt = "2026-01-01T00:00:00Z"): GatewayConfiguration {
   return {
@@ -20,6 +34,19 @@ function config(name: string, priority: number, ultraMode = false, updatedAt = "
     updatedAt,
   };
 }
+
+function statusPayload(status: RoutingStatus): GatewayRoutingStatus {
+  return {
+    gatewayId: "gw-1",
+    providerType: "anthropic-subscription",
+    status,
+    checkedAt: "2026-06-01T12:00:00Z",
+  };
+}
+
+beforeEach(() => {
+  getGatewayRoutingStatus.mockReset();
+});
 
 describe("summarize", () => {
   it("counts gateways, ultra-enabled gateways and finds the highest priority", () => {
@@ -79,8 +106,47 @@ describe("orderByPriority", () => {
   });
 });
 
-describe("deriveRoutingStatus", () => {
-  it("renders a present configuration as configured", () => {
-    expect(deriveRoutingStatus(config("any", 1))).toBe("configured");
+describe("useRoutingStatus", () => {
+  it("exposes the live status once the probe resolves", async () => {
+    getGatewayRoutingStatus.mockResolvedValue(statusPayload("reachable"));
+
+    const { result } = renderHook(() => useRoutingStatus("gw-1"));
+
+    expect(result.current.status).toBe("loading");
+    await waitFor(() =>
+      expect(result.current).toEqual({ status: "ready", value: "reachable" }),
+    );
+    expect(getGatewayRoutingStatus).toHaveBeenCalledWith("gw-1");
+  });
+
+  it("falls back to the neutral status when the probe request fails", async () => {
+    getGatewayRoutingStatus.mockRejectedValue(new Error("network down"));
+
+    const { result } = renderHook(() => useRoutingStatus("gw-1"));
+
+    await waitFor(() =>
+      expect(result.current).toEqual({ status: "ready", value: FALLBACK_STATUS }),
+    );
+    expect(FALLBACK_STATUS).toBe("unknown");
+  });
+
+  it("re-probes when the gateway id changes", async () => {
+    getGatewayRoutingStatus.mockResolvedValue(statusPayload("reachable"));
+
+    const { result, rerender } = renderHook(
+      ({ id }: { id: string }) => useRoutingStatus(id),
+      { initialProps: { id: "gw-1" } },
+    );
+    await waitFor(() =>
+      expect(result.current).toEqual({ status: "ready", value: "reachable" }),
+    );
+
+    getGatewayRoutingStatus.mockResolvedValue(statusPayload("unreachable"));
+    rerender({ id: "gw-2" });
+
+    await waitFor(() =>
+      expect(result.current).toEqual({ status: "ready", value: "unreachable" }),
+    );
+    expect(getGatewayRoutingStatus).toHaveBeenLastCalledWith("gw-2");
   });
 });
