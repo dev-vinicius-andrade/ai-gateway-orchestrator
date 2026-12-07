@@ -12,3 +12,4 @@ publish/
 # Test and logs
 TestResults/
 *.binlog
+.claude/
