@@ -1,5 +1,6 @@
 import { Component, type ErrorInfo, type ReactNode } from "react";
 
+import { content } from "../content";
 import { ErrorState } from "./ErrorState";
 
 interface ErrorBoundaryProps {
@@ -33,6 +34,7 @@ export class ErrorBoundary extends Component<
       return (
         <ErrorState
           error={this.state.error}
+          headline={content.errorStateTitle}
           onRetry={() => this.setState({ error: null })}
         />
       );

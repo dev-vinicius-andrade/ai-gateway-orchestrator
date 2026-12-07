@@ -9,11 +9,14 @@ export const gatewayListCopy = {
   emptyTitle: "No gateways configured",
   emptyDescription:
     "Add your first gateway to start routing prompts.",
-  emptyActionLabel: "Add gateway",
+  emptyActionLabel: "Add a gateway",
   moveUpLabel: "Move up",
   moveDownLabel: "Move down",
+  moveTopLabel: "Move to top",
   deleteLabel: "Delete",
   priorityLabel: "Priority",
+  reorderPartialNote:
+    "The reorder was only partially applied — the list now shows the server state.",
   confirmTitle: (name: string) => `Delete ${name}?`,
   confirmDescription:
     "This gateway will no longer receive routed prompts. This cannot be undone.",
@@ -21,4 +24,13 @@ export const gatewayListCopy = {
   confirmDeleteLabel: "Delete gateway",
   missingGatewayNotice:
     "That gateway was already deleted. The list has been refreshed.",
+  savedNotice: (name: string) => `${name} saved.`,
+  status: {
+    reachable: "Reachable",
+    unreachable: "Unreachable",
+    unknown: "Unknown",
+    checking: "Checking…",
+  },
+  reorderFailed: "Reorder failed — the previous order is restored.",
+  retryReorderLabel: "Retry reorder",
 } as const;

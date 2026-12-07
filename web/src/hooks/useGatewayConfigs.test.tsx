@@ -119,12 +119,68 @@ describe("useGatewayConfigs", () => {
 
     await act(() => result.current.move("a", "down"));
 
-    await waitFor(() => expect(result.current.actionError).toBe("network down"));
+    await waitFor(() =>
+      expect(result.current.actionError).toBe(
+        "Reorder failed — the previous order is restored. (network down)",
+      ),
+    );
     await waitFor(() =>
       expect(result.current.items?.map((c) => c.id)).toEqual(["a", "b"]),
     );
     expect(client.listGatewayConfigurations).toHaveBeenCalledTimes(2);
     expect(result.current.busy).toBe(false);
+  });
+
+  it("moves a row to the top and PUTs every changed priority", async () => {
+    const client = fakeClient([
+      config({ id: "a", priority: 1 }),
+      config({ id: "b", priority: 2 }),
+      config({ id: "c", priority: 3 }),
+    ]);
+    const { result } = renderHook(() => useGatewayConfigs(client));
+    await waitFor(() => expect(result.current.items).not.toBeNull());
+
+    await act(() => result.current.moveTop("c"));
+
+    expect(result.current.items?.map((c) => c.id)).toEqual(["c", "a", "b"]);
+    expect(result.current.items?.map((c) => c.priority)).toEqual([1, 2, 3]);
+    expect(client.updates).toEqual([
+      { id: "c", req: { priority: 1 } },
+      { id: "a", req: { priority: 2 } },
+      { id: "b", req: { priority: 3 } },
+    ]);
+  });
+
+  it("retryLastMove re-issues the last failed move", async () => {
+    const client = fakeClient([
+      config({ id: "a", priority: 1 }),
+      config({ id: "b", priority: 2 }),
+    ]);
+    vi.mocked(client.updateGatewayConfiguration).mockRejectedValueOnce(
+      new Error("network down"),
+    );
+    const { result } = renderHook(() => useGatewayConfigs(client));
+    await waitFor(() => expect(result.current.items).not.toBeNull());
+
+    await act(() => result.current.move("a", "down"));
+    await waitFor(() => expect(result.current.reorderFailure).not.toBeNull());
+    // The failure refetch resyncs the UI to server order before a retry.
+    await waitFor(() =>
+      expect(result.current.items?.map((c) => c.id)).toEqual(["a", "b"]),
+    );
+
+    await act(() => result.current.retryLastMove());
+
+    // mockRejectedValueOnce bypasses the recording impl on the failed call,
+    // so the log holds only the retry's PUTs: b→1 then a→2.
+    expect(client.updates).toEqual([
+      { id: "b", req: { priority: 1 } },
+      { id: "a", req: { priority: 2 } },
+    ]);
+    await waitFor(() =>
+      expect(result.current.items?.map((c) => c.id)).toEqual(["b", "a"]),
+    );
+    expect(result.current.actionError).toBeNull();
   });
 
   it("serializes concurrent moves (one busy at a time)", async () => {

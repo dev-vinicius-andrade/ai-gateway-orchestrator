@@ -93,8 +93,9 @@ describe("DashboardPage", () => {
         .getAllByRole("heading")
         .map((heading) => heading.textContent),
     ).toEqual(["alpha", "bravo", "charlie"]);
-    // Default status stub reports unknown -> neutral badge on every card.
-    expect(within(list).getAllByText("Unknown")).toHaveLength(3);
+    // Default status stub reports unknown -> neutral badge on every card
+    // once the probes resolve.
+    expect(await within(list).findAllByText("Unknown")).toHaveLength(3);
   });
 
   it("shows a spinner while loading", () => {
@@ -186,7 +187,7 @@ describe("DashboardPage", () => {
     expect(await within(list).findByText("Unreachable")).toHaveClass("status-badge--error");
   });
 
-  it("keeps the neutral fallback badge while the probe request is in flight", async () => {
+  it("keeps a Checking… placeholder while the probe request is in flight", async () => {
     listGatewayConfigurations.mockResolvedValue([config("alpha", 1)]);
     getGatewayRoutingStatus.mockImplementation(
       () => new Promise<GatewayRoutingStatus>(() => {}),
@@ -195,6 +196,7 @@ describe("DashboardPage", () => {
     renderDashboard();
 
     const list = await screen.findByRole("list", { name: "Dashboard" });
-    expect(within(list).getByText("Unknown")).toHaveClass("status-badge--neutral");
+    expect(within(list).getByText("Checking…")).toHaveClass("status-badge--neutral");
+    expect(within(list).queryByText("Unknown")).not.toBeInTheDocument();
   });
 });

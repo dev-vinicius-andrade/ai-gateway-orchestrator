@@ -49,20 +49,30 @@ export function GatewayEditPage() {
       if (payload.kind === "update") {
         await apiClient.updateGatewayConfiguration(config.id, payload.request);
       }
-      navigate("/gateways");
+      navigate("/gateways", {
+        state: {
+          savedGatewayName:
+            payload.kind === "update"
+              ? (payload.request.name ?? config.name)
+              : config.name,
+        },
+      });
     } catch (error) {
       setSaving(false);
       if (error instanceof ApiError) {
         // Rethrow so GatewayForm maps the ProblemDetails errors onto fields.
         throw error;
       }
-      setSaveError(String(error));
+      setSaveError(content.networkError);
     }
   }
 
   return (
     <section className="gateway-page">
       <h1 className="gateway-page__title">{content.editPageTitle}</h1>
+      <p className="gateway-page__context">
+        {content.editPriorityContext(config.name, config.priority)}
+      </p>
       <GatewayForm
         config={state.data}
         fetchModels={(providerType) => apiClient.listModels(providerType)}

@@ -57,8 +57,10 @@ export function useRoutingStatus(id: string): DashboardStatusState {
   useEffect(() => {
     let cancelled = false;
     setState({ status: "loading" });
-    apiClient
-      .getGatewayRoutingStatus(id)
+    // Deferred so a synchronous client failure becomes a rejection the
+    // catch below can turn into the neutral fallback.
+    Promise.resolve()
+      .then(() => apiClient.getGatewayRoutingStatus(id))
       .then((result) => {
         if (!cancelled) setState({ status: "ready", value: result.status });
       })

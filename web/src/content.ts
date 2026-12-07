@@ -10,4 +10,6 @@ export const content = {
   spinnerDefaultLabel: "Loading",
   retryLabel: "Retry",
   errorStateTitle: "Something went wrong",
+  errorNetworkMessage:
+    "The gateway API is not reachable — is the API container up?",
 } as const;

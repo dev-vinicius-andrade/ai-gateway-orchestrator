@@ -42,7 +42,7 @@ describe("end-to-end flows (App under MemoryRouter with stubbed fetch)", () => {
     renderApp("/gateways");
 
     await screen.findByText("No gateways configured");
-    await user.click(screen.getByRole("link", { name: "Add gateway" }));
+    await user.click(screen.getByRole("button", { name: "Add a gateway" }));
 
     await fillGatewayForm(user, "E2E gateway");
     await user.click(screen.getByRole("button", { name: "Create gateway" }));
@@ -61,8 +61,13 @@ describe("end-to-end flows (App under MemoryRouter with stubbed fetch)", () => {
     const user = userEvent.setup();
     renderApp("/gateways");
 
-    for (const name of ["First", "Second"]) {
-      await user.click(await screen.findByRole("link", { name: "Add gateway" }));
+    for (const [index, name] of ["First", "Second"].entries()) {
+      // First pass hits the empty state (button); after that the header link.
+      const addGateway = await screen.findByRole(
+        index === 0 ? "button" : "link",
+        { name: "Add a gateway" },
+      );
+      await user.click(addGateway);
       await fillGatewayForm(user, name);
       await user.click(screen.getByRole("button", { name: "Create gateway" }));
       await screen.findByText(name);

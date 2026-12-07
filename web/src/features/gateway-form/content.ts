@@ -4,6 +4,8 @@
 export const gatewayFormContent = {
   newPageTitle: "New gateway",
   editPageTitle: "Edit gateway",
+  editPriorityContext: (name: string, priority: number) =>
+    `Editing ${name} — priority ${priority} in the routing order.`,
   nameLabel: "Name",
   namePlaceholder: "e.g. Anthropic subscription",
   providerTypeLabel: "Provider type",
@@ -22,7 +24,7 @@ export const gatewayFormContent = {
     "The selected model does not support ultra mode.",
   credentialsLabel: "Credentials",
   credentialsEmptyNote:
-    "Stored credentials are never displayed. Enter new values to replace them; leave fields empty to keep the stored credentials.",
+    "Stored credentials are never displayed. Saving replaces all stored credentials with the rows entered here — leave every row empty to keep the stored credentials.",
   credentialsAddLabel: "Add credential",
   credentialsRemoveLabel: "Remove",
   credentialsKeyPlaceholder: "Key (e.g. apiKey)",

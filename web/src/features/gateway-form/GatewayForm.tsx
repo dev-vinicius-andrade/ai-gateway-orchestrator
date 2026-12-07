@@ -71,8 +71,9 @@ export function GatewayForm({ config, fetchModels, onSubmit, onCancel, submittin
     setActionError(undefined);
     const errors = form.validate();
     if (Object.keys(errors).length > 0) return;
-    // Incomplete credential rows are excluded from the payload by
-    // CredentialsEditor and flagged with a row error, so submit may proceed.
+    // An incomplete credential row blocks submit: the payload must never
+    // silently omit a half-entered credential replacement.
+    if (incompleteCredentialRows > 0) return;
     try {
       await onSubmit(
         config
@@ -112,6 +113,8 @@ export function GatewayForm({ config, fetchModels, onSubmit, onCancel, submittin
   );
 
   const credentialsIncomplete = incompleteCredentialRows > 0;
+  // Manual model entry shows when the provider offers no list to pick from.
+  const manualModelEntry = !modelsLoading && models.length === 0;
 
   return (
     <form className="gateway-form" onSubmit={handleSubmit} noValidate>
@@ -137,6 +140,7 @@ export function GatewayForm({ config, fetchModels, onSubmit, onCancel, submittin
         <input
           id="priority"
           type="number"
+          inputMode="numeric"
           min={1}
           step={1}
           value={form.values.priority}
@@ -144,7 +148,12 @@ export function GatewayForm({ config, fetchModels, onSubmit, onCancel, submittin
         />
       </Field>
 
-      <Field label={content.modelLabel} htmlFor="model" error={fieldError("modelId")}>
+      <Field
+        label={content.modelLabel}
+        htmlFor="model"
+        hint={manualModelEntry ? content.modelManualHint : undefined}
+        error={fieldError("modelId")}
+      >
         <ModelSelector
           id="model"
           providerType={form.values.providerType}
@@ -195,7 +204,11 @@ export function GatewayForm({ config, fetchModels, onSubmit, onCancel, submittin
       </Field>
 
       <div className="gateway-form__actions">
-        <button type="submit" className="button button--primary" disabled={submitting}>
+        <button
+          type="submit"
+          className="button button--primary"
+          disabled={submitting || credentialsIncomplete}
+        >
           {submitting ? content.savingLabel : config ? content.saveLabel : content.createLabel}
         </button>
         <button type="button" className="button button--secondary" onClick={onCancel}>

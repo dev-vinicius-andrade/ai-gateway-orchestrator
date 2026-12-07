@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import { ApiError, apiClient } from "../api/client";
+import { gatewayListCopy } from "../features/gateway-list/copy";
 import type { GatewayConfiguration } from "../api/types";
 import { useAsync } from "./useAsync";
 
@@ -15,6 +16,13 @@ export interface GatewayConfigClient {
 }
 
 export type MoveDirection = "up" | "down";
+
+/** The reorder op that failed mid-fan-out; drives the retry affordance. */
+export interface ReorderFailure {
+  id: string;
+  kind: "move" | "top";
+  direction: MoveDirection;
+}
 
 /**
  * Deterministic display order: priority asc, then updatedAt asc,
@@ -40,11 +48,46 @@ export function useGatewayConfigs(client: GatewayConfigClient = apiClient) {
   const [items, setItems] = useState<GatewayConfiguration[] | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [reorderFailure, setReorderFailure] = useState<ReorderFailure | null>(null);
   const [missingGatewayNotice, setMissingGatewayNotice] = useState(false);
+  const lastMoveRef = useRef<ReorderFailure | null>(null);
 
   useEffect(() => {
     if (state.status === "ready") setItems(sortGatewayConfigurations(state.data));
   }, [state]);
+
+  const applyReorder = useCallback(
+    async (next: GatewayConfiguration[], op: ReorderFailure) => {
+      const renumbered = next.map((config, index) => ({
+        ...config,
+        priority: index + 1,
+      }));
+
+      setItems(renumbered);
+      setBusyId(op.id);
+      setActionError(null);
+      setReorderFailure(null);
+      try {
+        for (const after of renumbered) {
+          const before = items?.find((config) => config.id === after.id);
+          if (before && before.priority !== after.priority) {
+            await client.updateGatewayConfiguration(after.id, {
+              priority: after.priority,
+            });
+          }
+        }
+      } catch (error) {
+        // Some PUTs may already have applied server-side; the refetch
+        // resyncs the UI and the page explains the partial application.
+        setActionError(`${gatewayListCopy.reorderFailed} (${messageOf(error)})`);
+        setReorderFailure(op);
+        reload();
+      } finally {
+        setBusyId(null);
+      }
+    },
+    [client, items, reload],
+  );
 
   const move = useCallback(
     async (id: string, direction: MoveDirection) => {
@@ -56,32 +99,37 @@ export function useGatewayConfigs(client: GatewayConfigClient = apiClient) {
 
       const next = [...items];
       [next[from], next[to]] = [next[to], next[from]];
-      const renumbered = next.map((config, index) => ({
-        ...config,
-        priority: index + 1,
-      }));
-
-      setItems(renumbered);
-      setBusyId(id);
-      setActionError(null);
-      try {
-        for (const after of renumbered) {
-          const before = items.find((config) => config.id === after.id);
-          if (before && before.priority !== after.priority) {
-            await client.updateGatewayConfiguration(after.id, {
-              priority: after.priority,
-            });
-          }
-        }
-      } catch (error) {
-        setActionError(messageOf(error));
-        reload();
-      } finally {
-        setBusyId(null);
-      }
+      const op: ReorderFailure = { id, kind: "move", direction };
+      lastMoveRef.current = op;
+      await applyReorder(next, op);
     },
-    [busyId, client, items, reload],
+    [applyReorder, busyId, items],
   );
+
+  const moveTop = useCallback(
+    async (id: string) => {
+      if (items === null || busyId !== null) return;
+
+      const from = items.findIndex((config) => config.id === id);
+      if (from <= 0) return;
+
+      const moved = items[from];
+      const op: ReorderFailure = { id, kind: "top", direction: "up" };
+      lastMoveRef.current = op;
+      await applyReorder(
+        [moved, ...items.filter((config) => config.id !== id)],
+        op,
+      );
+    },
+    [applyReorder, busyId, items],
+  );
+
+  const retryLastMove = useCallback(async () => {
+    const last = lastMoveRef.current;
+    if (last === null || busyId !== null) return;
+    if (last.kind === "top") await moveTop(last.id);
+    else await move(last.id, last.direction);
+  }, [busyId, move, moveTop]);
 
   const remove = useCallback(
     async (id: string) => {
@@ -89,6 +137,7 @@ export function useGatewayConfigs(client: GatewayConfigClient = apiClient) {
 
       setBusyId(id);
       setActionError(null);
+      setReorderFailure(null);
       setMissingGatewayNotice(false);
       try {
         await client.deleteGatewayConfiguration(id);
@@ -116,10 +165,14 @@ export function useGatewayConfigs(client: GatewayConfigClient = apiClient) {
     isLoading: items === null && state.status !== "error",
     loadError: state.status === "error" ? state.error : null,
     busy: busyId !== null,
+    busyId,
     actionError,
+    reorderFailure,
     missingGatewayNotice,
     reload,
     move,
+    moveTop,
+    retryLastMove,
     remove,
   };
 }

@@ -16,6 +16,10 @@ export function GatewayNewPage() {
     try {
       if (payload.kind === "create") {
         await apiClient.createGatewayConfiguration(payload.request);
+        navigate("/gateways", {
+          state: { savedGatewayName: payload.request.name },
+        });
+        return;
       }
       navigate("/gateways");
     } catch (error) {

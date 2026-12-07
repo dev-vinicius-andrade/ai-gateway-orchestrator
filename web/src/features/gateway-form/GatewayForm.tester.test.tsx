@@ -90,7 +90,7 @@ describe("GatewayForm tester: credentials write-only guarantees", () => {
     expect("credentials" in request).toBe(false);
   });
 
-  it("a key with an empty value is incomplete: never sent, stored credentials kept, row error shown", async () => {
+  it("a key with an empty value is incomplete: submit is blocked, stored credentials kept, row error shown", async () => {
     const user = userEvent.setup();
     const onSubmit = vi.fn().mockResolvedValue(undefined);
     render(<Harness config={config} onSubmit={onSubmit} />);
@@ -101,15 +101,15 @@ describe("GatewayForm tester: credentials write-only guarantees", () => {
       screen.getByText("Enter both a key and a value, or clear the row."),
     ).toBeInTheDocument();
 
-    await user.click(screen.getByRole("button", { name: "Save gateway" }));
-
-    await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
-    const request = onSubmit.mock.calls[0][0].request as Record<string, unknown>;
-    // An incomplete row must never replace stored credentials.
-    expect("credentials" in request).toBe(false);
+    // The submit stays disabled until the row is completed or cleared, so a
+    // half-entered credential replacement can never be silently dropped.
+    const save = screen.getByRole("button", { name: "Save gateway" });
+    expect(save).toBeDisabled();
+    await user.click(save);
+    expect(onSubmit).not.toHaveBeenCalled();
   });
 
-  it("a value-only row (no key) is incomplete: flagged with an error and never sent", async () => {
+  it("a value-only row (no key) is incomplete: submit is blocked with a row error", async () => {
     const user = userEvent.setup();
     const onSubmit = vi.fn().mockResolvedValue(undefined);
     render(<Harness config={config} onSubmit={onSubmit} />);
@@ -120,14 +120,13 @@ describe("GatewayForm tester: credentials write-only guarantees", () => {
       screen.getByText("Enter both a key and a value, or clear the row."),
     ).toBeInTheDocument();
 
-    await user.click(screen.getByRole("button", { name: "Save gateway" }));
-
-    await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
-    const request = onSubmit.mock.calls[0][0].request as Record<string, unknown>;
-    expect("credentials" in request).toBe(false);
+    const save = screen.getByRole("button", { name: "Save gateway" });
+    expect(save).toBeDisabled();
+    await user.click(save);
+    expect(onSubmit).not.toHaveBeenCalled();
   });
 
-  it("a whitespace-only key with a value is incomplete: flagged with an error and never sent", async () => {
+  it("a whitespace-only key with a value is incomplete: submit is blocked with a row error", async () => {
     const user = userEvent.setup();
     const onSubmit = vi.fn().mockResolvedValue(undefined);
     render(<Harness config={config} onSubmit={onSubmit} />);
@@ -139,11 +138,10 @@ describe("GatewayForm tester: credentials write-only guarantees", () => {
       screen.getByText("Enter both a key and a value, or clear the row."),
     ).toBeInTheDocument();
 
-    await user.click(screen.getByRole("button", { name: "Save gateway" }));
-
-    await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
-    const request = onSubmit.mock.calls[0][0].request as Record<string, unknown>;
-    expect("credentials" in request).toBe(false);
+    const save = screen.getByRole("button", { name: "Save gateway" });
+    expect(save).toBeDisabled();
+    await user.click(save);
+    expect(onSubmit).not.toHaveBeenCalled();
   });
 
   it("unicode, emoji, HTML, SQL and traversal in credential keys/values travel as plain text", async () => {

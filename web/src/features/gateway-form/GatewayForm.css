@@ -1,5 +1,17 @@
 /* Gateway create/edit form: token-driven, flat surfaces, bordered fields. */
 
+.gateway-page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.gateway-page__context {
+  margin: 0;
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+
 .gateway-form {
   display: flex;
   flex-direction: column;

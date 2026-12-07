@@ -7,11 +7,7 @@ import { Spinner } from "../components/Spinner";
 import { StatusBadge, type StatusBadgeTone } from "../components/StatusBadge";
 import { dashboardContent as content } from "../features/dashboard/content";
 import "../features/dashboard/dashboard.css";
-import {
-  FALLBACK_STATUS,
-  useDashboard,
-  useRoutingStatus,
-} from "../features/dashboard/useDashboard";
+import { useDashboard, useRoutingStatus } from "../features/dashboard/useDashboard";
 
 export function statusTone(status: RoutingStatus): StatusBadgeTone {
   switch (status) {
@@ -20,7 +16,9 @@ export function statusTone(status: RoutingStatus): StatusBadgeTone {
     case "unreachable":
       return "error";
     case "unknown":
-      return "neutral";
+      // A dead or failed probe is a warning, not a pending state;
+      // the in-flight Checking… placeholder keeps the neutral tone.
+      return "warn";
   }
 }
 
@@ -40,6 +38,7 @@ function SummaryTiles({
       <div className="dashboard-tile">
         <span className="dashboard-tile__label">{content.tiles.totalGateways}</span>
         <span className="dashboard-tile__value">{total}</span>
+        <span className="dashboard-tile__meta">{content.tiles.totalGatewaysHint}</span>
       </div>
       <div className="dashboard-tile">
         <span className="dashboard-tile__label">{content.tiles.highestPriority}</span>
@@ -49,10 +48,12 @@ function SummaryTiles({
             {content.labels.priority} {highestPriorityValue}
           </span>
         ) : null}
+        <span className="dashboard-tile__meta">{content.tiles.highestPriorityHint}</span>
       </div>
       <div className="dashboard-tile">
         <span className="dashboard-tile__label">{content.tiles.ultraEnabled}</span>
         <span className="dashboard-tile__value">{ultraEnabled}</span>
+        <span className="dashboard-tile__meta">{content.tiles.ultraEnabledHint}</span>
       </div>
     </div>
   );
@@ -60,15 +61,18 @@ function SummaryTiles({
 
 function GatewayCard({ config }: { config: GatewayConfiguration }) {
   const status = useRoutingStatus(config.id);
-  const badgeStatus = status.status === "ready" ? status.value : FALLBACK_STATUS;
 
   return (
     <li className="dashboard-card">
       <div className="dashboard-card__header">
         <h2 className="dashboard-card__name">{config.name}</h2>
-        <StatusBadge tone={statusTone(badgeStatus)}>
-          {content.status[badgeStatus]}
-        </StatusBadge>
+        {status.status === "ready" ? (
+          <StatusBadge tone={statusTone(status.value)}>
+            {content.status[status.value]}
+          </StatusBadge>
+        ) : (
+          <StatusBadge tone="neutral">{content.statusChecking}</StatusBadge>
+        )}
       </div>
       <dl className="dashboard-card__meta">
         <div>

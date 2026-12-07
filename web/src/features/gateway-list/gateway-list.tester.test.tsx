@@ -183,7 +183,11 @@ describe("WP-2 tester: reorder race (second PUT fails mid-fan-out)", () => {
     await act(() => result.current.move("a", "down"));
 
     expect(client.updates.map((u) => `${u.id}:${u.req.priority}`)).toEqual(["b:1", "a:2"]);
-    await waitFor(() => expect(result.current.actionError).toBe("network down mid-reorder"));
+    await waitFor(() =>
+      expect(result.current.actionError).toBe(
+        "Reorder failed — the previous order is restored. (network down mid-reorder)",
+      ),
+    );
     await waitFor(() =>
       expect(client.listGatewayConfigurations).toHaveBeenCalledTimes(2),
     );

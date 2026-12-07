@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -42,10 +42,14 @@ function mockHook(overrides: Partial<ReturnType<typeof useGatewayConfigs>> = {})
     isLoading: true,
     loadError: null,
     busy: false,
+    busyId: null,
     actionError: null,
+    reorderFailure: null,
     missingGatewayNotice: false,
     reload: vi.fn(),
     move: vi.fn(),
+    moveTop: vi.fn(),
+    retryLastMove: vi.fn(),
     remove: vi.fn(),
     ...overrides,
   };
@@ -69,7 +73,10 @@ describe("GatewayListPage", () => {
     mockHook({ isLoading: false, loadError: new Error("boom"), reload });
     renderPage();
 
-    expect(screen.getByRole("alert")).toHaveTextContent("Something went wrong");
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "The gateway API is not reachable",
+    );
+    expect(screen.getByRole("alert")).toHaveTextContent("boom");
     await userEvent.click(screen.getByRole("button", { name: "Retry" }));
     expect(reload).toHaveBeenCalled();
   });
@@ -79,10 +86,9 @@ describe("GatewayListPage", () => {
     renderPage();
 
     expect(screen.getByText("No gateways configured")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Add gateway" })).toHaveAttribute(
-      "href",
-      "/gateways/new",
-    );
+    expect(
+      screen.getByRole("button", { name: "Add a gateway" }),
+    ).toBeInTheDocument();
   });
 
   it("renders rows in priority order with the add-gateway link", () => {
@@ -96,7 +102,7 @@ describe("GatewayListPage", () => {
     expect(list.children).toHaveLength(2);
     expect(screen.getByText("Primary gateway")).toBeInTheDocument();
     expect(screen.getByText("Backup")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Add gateway" })).toHaveAttribute(
+    expect(screen.getByRole("link", { name: "Add a gateway" })).toHaveAttribute(
       "href",
       "/gateways/new",
     );
@@ -182,5 +188,72 @@ describe("GatewayListPage", () => {
     mockHook({ isLoading: false, items: null });
     renderPage();
     expect(screen.getByRole("status")).toBeInTheDocument();
+  });
+
+  it("shows the saved confirmation when navigated with state after a save", () => {
+    mockHook({ isLoading: false, items: [config()] });
+    render(
+      <MemoryRouter
+        initialEntries={[
+          { pathname: "/gateways", state: { savedGatewayName: "Primary gateway" } },
+        ]}
+      >
+        <GatewayListPage />
+      </MemoryRouter>,
+    );
+
+    expect(screen.getByRole("status")).toHaveTextContent("Primary gateway saved.");
+  });
+
+  it("offers Retry reorder that re-attempts the failed move", async () => {
+    const retryLastMove = vi.fn();
+    mockHook({
+      isLoading: false,
+      items: [config()],
+      actionError:
+        "Reorder failed — the previous order is restored. (network down)",
+      reorderFailure: { id: "gw-1", kind: "move", direction: "down" },
+      retryLastMove,
+    });
+    renderPage();
+
+    expect(screen.getByRole("alert")).toHaveTextContent("Reorder failed");
+    await userEvent.click(screen.getByRole("button", { name: "Retry reorder" }));
+    expect(retryLastMove).toHaveBeenCalledOnce();
+  });
+
+  it("traps Tab inside the delete dialog and restores focus to the delete trigger on close", async () => {
+    const remove = vi.fn();
+    mockHook({ isLoading: false, items: [config()], remove });
+    renderPage();
+
+    const trigger = screen.getByRole("button", { name: "Delete Primary gateway" });
+    await userEvent.click(trigger);
+    const cancel = screen.getByRole("button", { name: "Cancel" });
+    const confirm = screen.getByRole("button", { name: "Delete gateway" });
+
+    // Initial focus lands on the first control (Cancel).
+    expect(cancel).toHaveFocus();
+
+    // Tab from the last control wraps to the first.
+    confirm.focus();
+    fireEvent.keyDown(confirm, { key: "Tab" });
+    expect(cancel).toHaveFocus();
+
+    // Shift+Tab from the first control wraps to the last.
+    cancel.focus();
+    fireEvent.keyDown(cancel, { key: "Tab", shiftKey: true });
+    expect(confirm).toHaveFocus();
+
+    // Tab while a background element is focused is pulled back inside.
+    trigger.focus();
+    fireEvent.keyDown(trigger, { key: "Tab" });
+    expect(cancel).toHaveFocus();
+
+    // Escape closes the dialog and focus returns to the originating button.
+    fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(trigger).toHaveFocus();
+    expect(remove).not.toHaveBeenCalled();
   });
 });
