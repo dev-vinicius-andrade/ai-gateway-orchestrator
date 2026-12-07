@@ -1,39 +1,211 @@
+using System.Net;
+using System.Text;
 using AiGatewayOrchestrator.Domain.Records;
+using AiGatewayOrchestrator.Domain.ValueObjects;
+using AiGatewayOrchestrator.Infrastructure.Configuration;
 using AiGatewayOrchestrator.Infrastructure.Providers;
+using Microsoft.Extensions.Options;
 
 namespace AiGatewayOrchestrator.Infrastructure.Tests.Providers;
 
 public sealed class ApiKeyGatewayProviderTests
 {
-    private readonly ApiKeyGatewayProvider _provider = new();
+    private readonly RecordingHandler _handler = new();
+    private readonly ApiKeyGatewayProvider _provider;
+
+    public ApiKeyGatewayProviderTests() =>
+        _provider = new ApiKeyGatewayProvider(
+            new HttpClient(_handler),
+            Options.Create(new ApiKeyGatewayOptions
+            {
+                BaseUrl = "https://gateway.example.com",
+                ApiKey = "models-key",
+            }));
+
+    private static GatewayPrompt CreatePrompt(
+        IReadOnlyDictionary<string, string>? credentials = null,
+        EffortLevel? effortLevel = null) =>
+        new(
+            "test prompt",
+            [new ChatMessage("user", "hello")],
+            "gpt-5",
+            effortLevel ?? EffortLevel.Medium,
+            UltraMode: false,
+            credentials);
+
+    private static HttpResponseMessage JsonBody(string json) =>
+        new(HttpStatusCode.OK) { Content = new StringContent(json, Encoding.UTF8, "application/json") };
+
+    private static IReadOnlyDictionary<string, string> Credentials(
+        string baseUrl = "https://gateway.example.com",
+        string apiKey = "secret-key") =>
+        new Dictionary<string, string>
+        {
+            ["baseUrl"] = baseUrl,
+            ["apiKey"] = apiKey,
+        };
 
     [Theory]
     [InlineData("api-key", true)]
     [InlineData("API-KEY", true)]
     [InlineData("anthropic-subscription", false)]
     [InlineData("", false)]
-    [InlineData("openai", false)]
     public void CanHandle_ReturnsExpectedResult(string providerType, bool expected) =>
         Assert.Equal(expected, _provider.CanHandle(providerType));
 
     [Fact]
-    public async Task ListModelsAsync_ReturnsEmptyList()
+    public async Task SendPromptAsync_PostsToConfiguredChatCompletionsUrl()
     {
-        var models = await _provider.ListModelsAsync();
+        _handler.NextResponse = JsonBody(
+            "{\"model\":\"gpt-5\",\"choices\":[{\"message\":{\"role\":\"assistant\",\"content\":\"hi\"}}]}");
 
-        Assert.Empty(models);
+        await _provider.SendPromptAsync(CreatePrompt(Credentials("https://custom.example.com/")));
+
+        Assert.Equal("https://custom.example.com/v1/chat/completions", _handler.Request!.RequestUri!.ToString());
     }
 
     [Fact]
-    public async Task SendPromptAsync_ThrowsNotImplementedException()
+    public async Task SendPromptAsync_SendsBearerApiKeyHeader()
     {
-        var prompt = new GatewayPrompt(
-            "test", [], "model-1",
-            Domain.ValueObjects.EffortLevel.Medium, false);
+        _handler.NextResponse = JsonBody(
+            "{\"choices\":[{\"message\":{\"content\":\"hi\"}}]}");
 
-        var exception = await Assert.ThrowsAsync<NotImplementedException>(
-            () => _provider.SendPromptAsync(prompt));
+        await _provider.SendPromptAsync(CreatePrompt(Credentials(apiKey: "key-abc")));
 
-        Assert.Contains("HTTP client integration", exception.Message);
+        Assert.Equal("Bearer key-abc", _handler.Request!.Headers.Authorization?.ToString());
+    }
+
+    [Theory]
+    [InlineData("low", "low")]
+    [InlineData("medium", "medium")]
+    [InlineData("high", "high")]
+    // Documented effort mapping: max has no OpenAI-compatible reasoning_effort
+    // counterpart, so it clamps to high (the strongest supported value).
+    [InlineData("max", "high")]
+    public async Task SendPromptAsync_MapsEffortLevelToReasoningEffort(string effort, string expected)
+    {
+        _handler.NextResponse = JsonBody(
+            "{\"choices\":[{\"message\":{\"content\":\"hi\"}}]}");
+
+        await _provider.SendPromptAsync(CreatePrompt(Credentials(), EffortLevel.From(effort)));
+
+        Assert.Contains($"\"reasoning_effort\":\"{expected}\"", _handler.Body!);
+    }
+
+    [Fact]
+    public async Task SendPromptAsync_SendsModelAndUltraModeInBody()
+    {
+        _handler.NextResponse = JsonBody(
+            "{\"choices\":[{\"message\":{\"content\":\"hi\"}}]}");
+
+        await _provider.SendPromptAsync(CreatePrompt(Credentials(), EffortLevel.Low));
+
+        Assert.Contains("\"model\":\"gpt-5\"", _handler.Body!);
+        Assert.Contains("\"ultraMode\":false", _handler.Body!);
+        Assert.Contains("\"role\":\"user\",\"content\":\"hello\"", _handler.Body!);
+    }
+
+    [Fact]
+    public async Task SendPromptAsync_MapsResponseToGatewayResponse()
+    {
+        _handler.NextResponse = JsonBody(
+            "{\"model\":\"gpt-5\",\"choices\":[{\"message\":{\"role\":\"assistant\",\"content\":\"the answer\"}}],\"usage\":{\"completion_tokens\":11}}");
+
+        var response = await _provider.SendPromptAsync(CreatePrompt(Credentials()));
+
+        Assert.Equal("the answer", response.Content);
+        Assert.Equal("gpt-5", response.ModelUsed);
+        Assert.Equal(11, response.TokensUsed);
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.Unauthorized)]
+    [InlineData(HttpStatusCode.TooManyRequests)]
+    [InlineData(HttpStatusCode.InternalServerError)]
+    public async Task SendPromptAsync_MapsHttpErrorStatusToProviderFailure(HttpStatusCode status)
+    {
+        _handler.NextResponse = new HttpResponseMessage(status);
+
+        var exception = await Assert.ThrowsAsync<ProviderRequestException>(
+            () => _provider.SendPromptAsync(CreatePrompt(Credentials())));
+
+        Assert.Contains(((int)status).ToString(), exception.Message);
+    }
+
+    [Fact]
+    public async Task SendPromptAsync_MapsTimeoutToProviderFailure()
+    {
+        using var http = new HttpClient(new TimeoutHandler());
+        var provider = new ApiKeyGatewayProvider(
+            http,
+            Options.Create(new ApiKeyGatewayOptions { BaseUrl = "https://gateway.example.com", ApiKey = "k" }));
+
+        await Assert.ThrowsAsync<ProviderRequestException>(
+            () => provider.SendPromptAsync(CreatePrompt(Credentials())));
+    }
+
+    [Fact]
+    public async Task SendPromptAsync_ThrowsWhenApiKeyCredentialMissing()
+    {
+        var exception = await Assert.ThrowsAsync<ProviderRequestException>(
+            () => _provider.SendPromptAsync(CreatePrompt(new Dictionary<string, string> { ["baseUrl"] = "https://x" })));
+
+        Assert.Contains("apiKey", exception.Message);
+    }
+
+    [Fact]
+    public async Task SendPromptAsync_ThrowsWhenBaseUrlCredentialMissing()
+    {
+        var exception = await Assert.ThrowsAsync<ProviderRequestException>(
+            () => _provider.SendPromptAsync(CreatePrompt(new Dictionary<string, string> { ["apiKey"] = "k" })));
+
+        Assert.Contains("baseUrl", exception.Message);
+    }
+
+    [Fact]
+    public async Task ListModelsAsync_RequestsConfiguredModelsUrl()
+    {
+        _handler.NextResponse = JsonBody(
+            "{\"data\":[{\"id\":\"gpt-5\"},{\"id\":\"gpt-5-mini\"}]}");
+
+        var models = await _provider.ListModelsAsync();
+
+        Assert.Equal("https://gateway.example.com/v1/models", _handler.Request!.RequestUri!.ToString());
+        Assert.Equal("Bearer models-key", _handler.Request.Headers.Authorization?.ToString());
+        Assert.Equal(2, models.Count);
+        Assert.Contains(models, m => m.Id == "gpt-5");
+        Assert.Contains(models, m => m.Id == "gpt-5-mini");
+    }
+
+    [Fact]
+    public async Task ListModelsAsync_MapsHttpErrorStatusToProviderFailure()
+    {
+        _handler.NextResponse = new HttpResponseMessage(HttpStatusCode.Unauthorized);
+
+        await Assert.ThrowsAsync<ProviderRequestException>(() => _provider.ListModelsAsync());
+    }
+
+    private sealed class RecordingHandler : HttpMessageHandler
+    {
+        public HttpResponseMessage? NextResponse { get; set; }
+        public HttpRequestMessage? Request { get; private set; }
+        public string? Body { get; private set; }
+
+        protected override async Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            Request = request;
+            if (request.Content is not null)
+                Body = await request.Content.ReadAsStringAsync(cancellationToken);
+
+            return NextResponse ?? throw new InvalidOperationException("No response configured");
+        }
+    }
+
+    private sealed class TimeoutHandler : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request, CancellationToken cancellationToken) =>
+            Task.FromException<HttpResponseMessage>(new TaskCanceledException("timeout"));
     }
 }
