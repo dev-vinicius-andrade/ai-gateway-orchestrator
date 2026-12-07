@@ -7,4 +7,5 @@ public sealed record GatewayPrompt(
     IReadOnlyList<ChatMessage> Messages,
     string ModelId,
     EffortLevel EffortLevel,
-    bool UltraMode);
+    bool UltraMode,
+    IReadOnlyDictionary<string, string>? Credentials = null);
