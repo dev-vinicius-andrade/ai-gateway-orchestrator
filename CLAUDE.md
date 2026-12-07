@@ -41,7 +41,6 @@ Backend (solution `AiGatewayOrchestrator.slnx`, .NET 11):
 - Run API locally: `dotnet run --project src/AiGatewayOrchestrator.Api`
 - Full stack with PostgreSQL: `docker compose up --build`
 - New EF migration: `dotnet ef migrations add <Name> --project src/AiGatewayOrchestrator.Infrastructure`
-
 Frontend (app in `web/`, Vite + React 19 + TypeScript strict):
 - Install: `cd web && npm install`
 - Dev server (proxies `/api` to localhost:8080): `cd web && npm run dev`
