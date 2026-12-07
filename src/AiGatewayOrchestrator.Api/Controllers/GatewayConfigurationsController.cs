@@ -18,7 +18,7 @@ public sealed class GatewayConfigurationsController(
         CancellationToken cancellationToken)
     {
         var response = await service.CreateAsync(request, cancellationToken);
-        return CreatedAtAction(nameof(GetByIdAsync), new { id = response.Id }, response);
+        return Created($"/api/gateway-configurations/{response.Id}", response);
     }
 
     [HttpGet]
