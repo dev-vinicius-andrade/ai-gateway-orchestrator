@@ -94,7 +94,7 @@ The compose file reads all of these from the shell or from a `.env` file next to
 
 ## Provider types and credentials
 
-A gateway configuration has a `providerType`, which is set when it is created and cannot be changed later, and a credentials map. Credentials are write-only: the API never returns them, and sending empty credentials on update deletes the stored ones.
+A gateway configuration has a `providerType`, which is set when it is created, must be one of the types below and cannot be changed later, and a credentials map. Name (max 256 characters), provider type (128) and model id (256) must not be blank; invalid input returns 400. Gateways with the same priority are tried oldest first. Credentials are write-only: the API never returns them, and sending empty credentials on update deletes the stored ones.
 
 | `providerType` | Credential keys | Behaviour |
 | --- | --- | --- |
@@ -142,10 +142,9 @@ Through the web container (`http://localhost:3000/api/prompts`) the header is no
 
 1. The API loads every gateway configuration ordered by priority (1 is highest).
 2. It sends the prompt to the first gateway, using that gateway's model, effort level and ultra mode.
-3. If the call fails (an HTTP error, a timeout, missing credentials or an empty response), the conversation is summarized before it goes to the next gateway:
-   - If `Summarization__BaseUrl`, `Summarization__ApiKey` and `Summarization__Model` are all set, an AI summary of the transcript replaces the messages.
-   - If they are not set, or the summarization call fails, the API keeps the last 3 messages (heuristic summary).
-   - Either way, a system message stating which provider failed is added at the start.
+3. If the call fails (an HTTP error, a timeout, missing credentials, an empty reply or an unreachable host), the conversation is rebuilt before it goes to the next gateway. The caller's own system messages always stay first, followed by a system message stating which provider failed:
+   - If `Summarization__BaseUrl`, `Summarization__ApiKey` and `Summarization__Model` are all set, an AI summary of the transcript is added as a system message, followed by the latest user message unchanged.
+   - Otherwise, or if the summarization call fails, the last 3 non-system messages are kept (heuristic summary).
 4. This repeats down the list. The first successful response is returned. If every gateway fails, the API answers 502; the per-gateway failure reasons are in the routing history (`/history` page).
 
 Summarization never blocks failover: if it fails, the heuristic summary is used.
