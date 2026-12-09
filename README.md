@@ -116,7 +116,7 @@ All `/api/*` endpoints require `X-Api-Key: <Auth:ApiKey>`. `GET /healthz` does n
 | `GET /api/gateway-configurations/{id}/models` | Models available with that gateway's stored credentials. |
 | `GET /api/models/{providerType}` | Available models for a provider type. |
 | `POST /api/prompts` | Route a prompt through the gateways in priority order. |
-| `GET /api/routing-history?limit=50` | Recent routed prompts, newest first, with every gateway attempt (limit 1-200). Prompt and response text are not stored. |
+| `GET /api/routing-history?limit=50` | Recent routed prompts, newest first, with every gateway attempt (limit 1-200; omitted or empty means 50). Prompt and response text are not stored. |
 | `GET /healthz` | Liveness check (anonymous). |
 
 In the Development environment the API serves its OpenAPI document at `/openapi/v1.json`.
@@ -133,8 +133,19 @@ curl -s http://localhost:8080/api/prompts \
 Response (errors are ProblemDetails: 400 invalid conversation, 502 every gateway failed, 503 no gateway configured):
 
 ```json
-{ "content": "...", "modelUsed": "claude-sonnet-5-5", "tokensUsed": 87 }
+{
+  "content": "...",
+  "modelUsed": "claude-sonnet-5-5",
+  "tokensUsed": 87,
+  "servedByGatewayName": "Home subscription",
+  "attempts": 2,
+  "historyEntryId": "0193a1b2-7c4e-7d10-9f3a-2b5c8e1d4f60"
+}
 ```
+
+- `servedByGatewayName`: the gateway that answered.
+- `attempts`: how many gateways were tried, including the one that answered; above 1 means a failover happened.
+- `historyEntryId`: id of the routing history entry recorded for this prompt (the `id` in `GET /api/routing-history`), or `null` when recording it failed.
 
 Through the web container (`http://localhost:3000/api/prompts`) the header is not needed, because nginx adds it.
 

@@ -7,6 +7,7 @@ import { Spinner } from "../components/Spinner";
 import { StatusBadge, type StatusBadgeTone } from "../components/StatusBadge";
 import { historyContent as content } from "../features/history/content";
 import "../features/history/history.css";
+import { useEntryDeepLink, useRevealOnDeepLink } from "../features/history/useEntryDeepLink";
 import {
   classifyEntry,
   isExpandable,
@@ -79,13 +80,25 @@ function AttemptList({ entry }: { entry: RoutingHistoryEntry }) {
   );
 }
 
-function ExpandableRow({ entry }: { entry: RoutingHistoryEntry }) {
-  const [expanded, setExpanded] = useState(false);
+interface HistoryRowProps {
+  entry: RoutingHistoryEntry;
+  /** True while `?entry=` names this row and it has not been revealed yet. */
+  deepLinked: boolean;
+  onDeepLinkApplied(): void;
+}
+
+function ExpandableRow({ entry, deepLinked, onDeepLinkApplied }: HistoryRowProps) {
+  const [expanded, setExpanded] = useState(deepLinked);
   const detailId = useId();
+  const toggleRef = useRevealOnDeepLink<HTMLButtonElement>(deepLinked, () => {
+    setExpanded(true);
+    onDeepLinkApplied();
+  });
 
   return (
     <li className="history-row">
       <button
+        ref={toggleRef}
         type="button"
         className="history-row__summary history-row__toggle"
         aria-expanded={expanded}
@@ -104,11 +117,20 @@ function ExpandableRow({ entry }: { entry: RoutingHistoryEntry }) {
   );
 }
 
-function HistoryRow({ entry }: { entry: RoutingHistoryEntry }) {
-  if (isExpandable(entry)) return <ExpandableRow entry={entry} />;
+function PlainRow({ entry, deepLinked, onDeepLinkApplied }: HistoryRowProps) {
+  // Focusable only for the deep link, and kept so once focused.
+  const [revealed, setRevealed] = useState(false);
+  const rowRef = useRevealOnDeepLink<HTMLLIElement>(deepLinked, () => {
+    setRevealed(true);
+    onDeepLinkApplied();
+  });
 
   return (
-    <li className="history-row">
+    <li
+      ref={rowRef}
+      className="history-row"
+      tabIndex={deepLinked || revealed ? -1 : undefined}
+    >
       <div className="history-row__summary">
         <RowSummary entry={entry} />
         <span className="history-row__chevron" aria-hidden="true" />
@@ -117,8 +139,13 @@ function HistoryRow({ entry }: { entry: RoutingHistoryEntry }) {
   );
 }
 
+function HistoryRow(props: HistoryRowProps) {
+  return isExpandable(props.entry) ? <ExpandableRow {...props} /> : <PlainRow {...props} />;
+}
+
 export function HistoryPage() {
   const { state, entries, reload } = useRoutingHistory();
+  const { pendingId, markApplied } = useEntryDeepLink();
 
   if (state.status === "loading") {
     return (
@@ -161,7 +188,12 @@ export function HistoryPage() {
       </div>
       <ul className="history__rows" aria-label={content.heading}>
         {entries.map((entry) => (
-          <HistoryRow key={entry.id} entry={entry} />
+          <HistoryRow
+            key={entry.id}
+            entry={entry}
+            deepLinked={entry.id === pendingId}
+            onDeepLinkApplied={markApplied}
+          />
         ))}
       </ul>
     </section>

@@ -7,6 +7,7 @@ import { GatewayEditPage } from "./pages/GatewayEditPage";
 import { GatewayListPage } from "./pages/GatewayListPage";
 import { GatewayNewPage } from "./pages/GatewayNewPage";
 import { HistoryPage } from "./pages/HistoryPage";
+import { NotFoundPage } from "./pages/NotFoundPage";
 import { PlaygroundPage } from "./pages/PlaygroundPage";
 
 /** App shell: skip link, header navigation and the routed main region. */
@@ -37,8 +38,8 @@ export function App() {
 }
 
 /**
- * Route tree for the data router. Unknown paths keep the shell with an empty
- * main region, as the previous <Routes> table did.
+ * Route tree for the data router. Unknown paths keep the shell and show a
+ * not-found view in the main region.
  */
 export const appRoutes: RouteObject[] = [
   {
@@ -50,7 +51,7 @@ export const appRoutes: RouteObject[] = [
       { path: "/gateways/:id/edit", element: <GatewayEditPage /> },
       { path: "/history", element: <HistoryPage /> },
       { path: "/playground", element: <PlaygroundPage /> },
-      { path: "*", element: null },
+      { path: "*", element: <NotFoundPage /> },
     ],
   },
 ];

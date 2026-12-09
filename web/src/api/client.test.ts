@@ -344,6 +344,20 @@ describe("HttpApiClient", () => {
       expect(JSON.parse(init.body)).toEqual(promptRequest);
     });
 
+    it("returns the routing details when the backend sends them", async () => {
+      const reply = {
+        content: "Hi!",
+        modelUsed: "m",
+        tokensUsed: 1,
+        servedByGatewayName: "Backup",
+        attempts: 2,
+        historyEntryId: null,
+      };
+      vi.stubGlobal("fetch", vi.fn().mockResolvedValue(jsonResponse(reply)));
+
+      await expect(client.sendPrompt(promptRequest)).resolves.toEqual(reply);
+    });
+
     it.each([
       [400, "Invalid prompt", "At least one message is required."],
       [502, "All gateways failed", "Every configured gateway failed to answer."],
@@ -383,6 +397,8 @@ describe("HttpApiClient", () => {
       ["a non-object", "plain text"],
       ["a missing content", { modelUsed: "m", tokensUsed: 1 }],
       ["a non-numeric tokensUsed", { content: "Hi", modelUsed: "m", tokensUsed: "1" }],
+      ["a non-numeric attempts", { content: "Hi", modelUsed: "m", tokensUsed: 1, attempts: "2" }],
+      ["a non-string historyEntryId", { content: "Hi", modelUsed: "m", tokensUsed: 1, historyEntryId: 7 }],
     ])("rejects %s payload as a malformed response", async (_label, payload) => {
       const fetchMock = vi.fn().mockResolvedValue(jsonResponse(payload));
       vi.stubGlobal("fetch", fetchMock);

@@ -27,6 +27,9 @@ Served by the .NET 11 API (port 8080 in docker-compose; Vite dev proxy in develo
 - Gateway CRUD; priority reorder (integer ≥ 1); effort levels low/medium/high/max; ultra mode flag.
 - Model listing: the edit form lists models with that gateway's own stored credentials, falling back to the provider-type list, then to manual entry.
 - Pages: Dashboard, Gateways (list, create, edit), History (GET /api/routing-history), Playground (POST /api/prompts).
+- Playground answer meta: "served by <gateway> · <model> · <tokens> tokens"; when more than one gateway was tried, a warning "Failover" badge and a "See attempts" link to /history?entry=<id> (link omitted when the entry was not recorded; older backends without these fields show the short meta only).
+- History deep link: /history?entry=<id> expands that entry, scrolls it into view and focuses its toggle (or the row when it has no attempts to expand), once per visit; an unknown id is ignored.
+- Unknown addresses show a "Page not found" empty state inside the shell with a "Go to dashboard" action.
 - Contract facts the UI must preserve: credentials are write-only (API never returns them; sending empty credentials wipes stored ones); providerType is create-only (PUT has no field), and older rows may carry a provider type the UI does not know — it is shown as-is.
 - Expected credential keys: anthropic-subscription reads oauthAccessToken; api-key reads baseUrl and apiKey. Other keys are saved but warned about.
 - Status comes from GET /api/gateway-configurations/{id}/status, which probes the provider with that gateway's credentials: reachable / unreachable / unknown, with a short safe detail when not reachable.

@@ -61,7 +61,8 @@
   color: var(--text-primary);
 }
 
-.history-row__toggle:focus-visible {
+.history-row__toggle:focus-visible,
+.history-row:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 1px;
 }

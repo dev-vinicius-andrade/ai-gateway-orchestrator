@@ -104,6 +104,12 @@ export interface PromptResponse {
   content: string;
   modelUsed: string;
   tokensUsed: number;
+  /** Name of the gateway that answered. Absent on older backends. */
+  servedByGatewayName?: string;
+  /** Gateways tried, including the one that answered. Absent on older backends. */
+  attempts?: number;
+  /** Routing history entry for this prompt; null when recording failed. Absent on older backends. */
+  historyEntryId?: string | null;
 }
 
 export interface ProblemDetails {

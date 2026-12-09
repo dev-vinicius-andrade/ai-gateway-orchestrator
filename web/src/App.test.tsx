@@ -1,8 +1,12 @@
 import { screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { renderApp } from "./testing/appHarness";
+import { installFetchStub, renderApp } from "./testing/appHarness";
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
 
 describe("App", () => {
   it("shows the app title and primary navigation", () => {
@@ -26,6 +30,27 @@ describe("App", () => {
     expect(skip).toHaveFocus();
     expect(skip).toHaveAttribute("href", "#main-content");
     expect(screen.getByRole("main")).toHaveAttribute("id", "main-content");
+  });
+
+  it("shows a not-found view inside the shell for an unknown address", async () => {
+    const user = userEvent.setup();
+    installFetchStub();
+    const { router } = renderApp("/no/such/page");
+
+    expect(screen.getByRole("navigation", { name: "Primary" })).toBeInTheDocument();
+    const main = screen.getByRole("main");
+    expect(main).toHaveTextContent("Page not found");
+    expect(main).toHaveTextContent("This address does not match any page.");
+
+    await user.click(screen.getByRole("button", { name: "Go to dashboard" }));
+    expect(router.state.location.pathname).toBe("/");
+    expect(screen.queryByText("Page not found")).not.toBeInTheDocument();
+  });
+
+  it("does not show the not-found view on a known page", () => {
+    renderApp("/playground");
+
+    expect(screen.queryByText("Page not found")).not.toBeInTheDocument();
   });
 
   it.each(["/", "/gateways", "/gateways/new", "/gateways/gw-1/edit", "/history", "/playground"])(

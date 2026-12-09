@@ -5,6 +5,7 @@ import { ApiError } from "../api/client";
 import type { PromptResponse } from "../api/types";
 import { ErrorState } from "../components/ErrorState";
 import { Field } from "../components/Field";
+import { StatusBadge } from "../components/StatusBadge";
 import { playgroundContent as content } from "../features/playground/content";
 import "../features/playground/playground.css";
 import { usePlayground, type PlaygroundResult } from "../features/playground/usePlayground";
@@ -18,15 +19,36 @@ function isSubmitShortcut(event: KeyboardEvent<HTMLTextAreaElement>): boolean {
   return event.key === "Enter" && (event.ctrlKey || event.metaKey);
 }
 
+function historyEntryPath(historyEntryId: string): string {
+  return `/history?entry=${encodeURIComponent(historyEntryId)}`;
+}
+
+function FailoverNote({ historyEntryId }: { historyEntryId: string | null | undefined }) {
+  return (
+    <>
+      <StatusBadge tone="warn">{content.failoverBadge}</StatusBadge>
+      {historyEntryId ? (
+        <Link className="playground-result__link" to={historyEntryPath(historyEntryId)}>
+          {content.seeAttemptsLinkLabel}
+        </Link>
+      ) : null}
+    </>
+  );
+}
+
 function PromptSuccess({ response }: { response: PromptResponse }) {
+  const failedOver = response.attempts !== undefined && response.attempts > 1;
   return (
     <div className="playground-result">
       <p className="playground-result__content">
         {response.content}
       </p>
-      <p className="playground-result__meta">
-        {content.meta(response.modelUsed, response.tokensUsed)}
-      </p>
+      <div className="playground-result__footer">
+        <p className="playground-result__meta">
+          {content.meta(response.modelUsed, response.tokensUsed, response.servedByGatewayName)}
+        </p>
+        {failedOver ? <FailoverNote historyEntryId={response.historyEntryId} /> : null}
+      </div>
     </div>
   );
 }

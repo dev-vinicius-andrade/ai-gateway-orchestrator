@@ -97,7 +97,11 @@ function isPromptResponseLike(value: unknown): boolean {
   return (
     typeof candidate.content === "string" &&
     typeof candidate.modelUsed === "string" &&
-    typeof candidate.tokensUsed === "number"
+    typeof candidate.tokensUsed === "number" &&
+    // Routing details are newer fields; older backends omit them.
+    (candidate.servedByGatewayName === undefined || typeof candidate.servedByGatewayName === "string") &&
+    (candidate.attempts === undefined || typeof candidate.attempts === "number") &&
+    (candidate.historyEntryId === undefined || isStringOrNull(candidate.historyEntryId))
   );
 }
 

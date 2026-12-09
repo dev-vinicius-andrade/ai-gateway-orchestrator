@@ -2,11 +2,29 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import type { RoutingHistoryEntry } from "../../api/types";
 import { installFetchStub, renderApp, type StubOptions } from "../../testing/appHarness";
 
 afterEach(() => {
   vi.unstubAllGlobals();
 });
+
+function failoverEntry(id: string): RoutingHistoryEntry {
+  return {
+    id,
+    occurredAt: "2026-06-01T12:00:00Z",
+    outcome: "succeeded",
+    servedByGatewayId: "gw-2",
+    servedByGatewayName: "Backup",
+    modelUsed: "gpt-x",
+    tokensUsed: 42,
+    durationMs: 120,
+    attempts: [
+      { order: 1, gatewayId: "gw-1", gatewayName: "Primary", providerType: "api-key", succeeded: false, failureMessage: "timed out" },
+      { order: 2, gatewayId: "gw-2", gatewayName: "Backup", providerType: "api-key", succeeded: true, failureMessage: null },
+    ],
+  };
+}
 
 function setup(options: StubOptions = {}) {
   const stub = installFetchStub(options);
@@ -146,6 +164,108 @@ describe("Playground result", () => {
     expect(response.querySelector("b")).toBeNull();
     expect(screen.getByText("gpt-x · 42 tokens")).toHaveClass("playground-result__meta");
     expect(response.closest("[aria-live='polite']")).not.toBeNull();
+  });
+
+  it("names the gateway that answered and shows no failover note on a first-try answer", async () => {
+    const { user } = setup({
+      promptResponse: {
+        content: "pong",
+        modelUsed: "gpt-x",
+        tokensUsed: 42,
+        servedByGatewayName: "Primary",
+        attempts: 1,
+        historyEntryId: "entry-1",
+      },
+    });
+
+    await user.type(messageBox(), "ping");
+    await user.click(sendButton());
+
+    expect(await screen.findByText("served by Primary · gpt-x · 42 tokens")).toHaveClass(
+      "playground-result__meta",
+    );
+    expect(screen.queryByText("Failover")).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "See attempts" })).not.toBeInTheDocument();
+  });
+
+  it("flags a failover with a warning badge and links to the exact history entry", async () => {
+    const { user } = setup({
+      promptResponse: {
+        content: "pong",
+        modelUsed: "gpt-x",
+        tokensUsed: 42,
+        servedByGatewayName: "Backup",
+        attempts: 3,
+        historyEntryId: "entry-7",
+      },
+    });
+
+    await user.type(messageBox(), "ping");
+    await user.click(sendButton());
+
+    expect(await screen.findByText("served by Backup · gpt-x · 42 tokens")).toBeInTheDocument();
+    expect(screen.getByText("Failover")).toHaveClass("status-badge", "status-badge--warn");
+    expect(screen.getByRole("link", { name: "See attempts" })).toHaveAttribute(
+      "href",
+      "/history?entry=entry-7",
+    );
+  });
+
+  it("shows the failover badge without a link when the history entry was not recorded", async () => {
+    const { user } = setup({
+      promptResponse: {
+        content: "pong",
+        modelUsed: "gpt-x",
+        tokensUsed: 42,
+        servedByGatewayName: "Backup",
+        attempts: 2,
+        historyEntryId: null,
+      },
+    });
+
+    await user.type(messageBox(), "ping");
+    await user.click(sendButton());
+
+    expect(await screen.findByText("Failover")).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "See attempts" })).not.toBeInTheDocument();
+  });
+
+  it("keeps the short meta line and no failover note for an older backend without routing details", async () => {
+    const { user } = setup({
+      promptResponse: { content: "pong", modelUsed: "gpt-x", tokensUsed: 42 },
+    });
+
+    await user.type(messageBox(), "ping");
+    await user.click(sendButton());
+
+    expect(await screen.findByText("gpt-x · 42 tokens")).toBeInTheDocument();
+    expect(screen.queryByText(/served by/)).not.toBeInTheDocument();
+    expect(screen.queryByText("Failover")).not.toBeInTheDocument();
+  });
+
+  it("follows See attempts to the history page with that entry expanded", async () => {
+    // jsdom has no layout, so it does not implement scrollIntoView.
+    Element.prototype.scrollIntoView = vi.fn();
+    const { user } = setup({
+      promptResponse: {
+        content: "pong",
+        modelUsed: "gpt-x",
+        tokensUsed: 42,
+        servedByGatewayName: "Backup",
+        attempts: 2,
+        historyEntryId: "entry-7",
+      },
+      routingHistory: [failoverEntry("entry-7")],
+    });
+
+    await user.type(messageBox(), "ping");
+    await user.click(sendButton());
+    await user.click(await screen.findByRole("link", { name: "See attempts" }));
+
+    expect(await screen.findByRole("heading", { level: 1, name: "History" })).toBeInTheDocument();
+    await waitFor(() =>
+      expect(screen.getByRole("button", { expanded: true })).toHaveFocus(),
+    );
   });
 
   it("shows the 503 detail with a link to add a gateway", async () => {

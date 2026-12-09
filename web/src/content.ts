@@ -13,6 +13,11 @@ export const content = {
   spinnerDefaultLabel: "Loading",
   retryLabel: "Retry",
   errorStateTitle: "Something went wrong",
+  notFound: {
+    title: "Page not found",
+    description: "This address does not match any page.",
+    actionLabel: "Go to dashboard",
+  },
   errorNetworkMessage:
     "The gateway API is not reachable — is the API container up?",
 } as const;
