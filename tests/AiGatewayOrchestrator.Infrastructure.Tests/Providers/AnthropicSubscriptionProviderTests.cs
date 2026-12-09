@@ -3,17 +3,21 @@ using System.Text;
 using System.Text.Json;
 using AiGatewayOrchestrator.Domain.Records;
 using AiGatewayOrchestrator.Domain.ValueObjects;
+using AiGatewayOrchestrator.Infrastructure.Configuration;
 using AiGatewayOrchestrator.Infrastructure.Providers;
+using Microsoft.Extensions.Options;
 
 namespace AiGatewayOrchestrator.Infrastructure.Tests.Providers;
 
 public sealed class AnthropicSubscriptionProviderTests
 {
+    private static readonly IOptions<AnthropicGatewayOptions> DefaultOptions = Options.Create(new AnthropicGatewayOptions());
+
     private readonly RecordingHandler _handler = new();
     private readonly AnthropicSubscriptionProvider _provider;
 
     public AnthropicSubscriptionProviderTests() =>
-        _provider = new AnthropicSubscriptionProvider(new HttpClient(_handler));
+        _provider = new AnthropicSubscriptionProvider(new HttpClient(_handler), DefaultOptions);
 
     private static GatewayPrompt CreatePrompt(
         IReadOnlyDictionary<string, string>? credentials = null,
@@ -129,7 +133,7 @@ public sealed class AnthropicSubscriptionProviderTests
     public async Task ListModelsAsync_WithCredentials_MapsTimeoutToTypedFailure()
     {
         using var http = new HttpClient(new TimeoutHandler());
-        var provider = new AnthropicSubscriptionProvider(http);
+        var provider = new AnthropicSubscriptionProvider(http, DefaultOptions);
 
         var exception = await Assert.ThrowsAsync<ProviderRequestException>(
             () => provider.ListModelsAsync(TokenCredentials()));
@@ -142,7 +146,7 @@ public sealed class AnthropicSubscriptionProviderTests
     public async Task ListModelsAsync_WithCredentials_MapsConnectionFailureWithoutLeakingDetails()
     {
         using var http = new HttpClient(new ThrowingHandler(new HttpRequestException("No such host: secret.internal")));
-        var provider = new AnthropicSubscriptionProvider(http);
+        var provider = new AnthropicSubscriptionProvider(http, DefaultOptions);
 
         var exception = await Assert.ThrowsAsync<ProviderRequestException>(
             () => provider.ListModelsAsync(TokenCredentials()));
@@ -311,7 +315,7 @@ public sealed class AnthropicSubscriptionProviderTests
     public async Task SendPromptAsync_MapsTimeoutToProviderFailure()
     {
         using var http = new HttpClient(new TimeoutHandler());
-        var provider = new AnthropicSubscriptionProvider(http);
+        var provider = new AnthropicSubscriptionProvider(http, DefaultOptions);
 
         await Assert.ThrowsAsync<ProviderRequestException>(
             () => provider.SendPromptAsync(CreatePrompt(credentials: new Dictionary<string, string>

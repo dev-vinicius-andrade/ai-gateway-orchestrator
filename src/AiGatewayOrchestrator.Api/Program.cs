@@ -1,6 +1,7 @@
 using AiGatewayOrchestrator.Api.Authentication;
 using AiGatewayOrchestrator.Api.ExceptionHandling;
 using AiGatewayOrchestrator.Api.Startup;
+using AiGatewayOrchestrator.Application.Configuration;
 using AiGatewayOrchestrator.Application.Interfaces;
 using AiGatewayOrchestrator.Application.Services;
 using AiGatewayOrchestrator.Infrastructure;
@@ -19,6 +20,13 @@ builder.Services.AddScoped<IContextSummarizer, ContextSummarizer>();
 builder.Services.AddScoped<IGatewayRoutingStatusService, GatewayRoutingStatusService>();
 builder.Services.AddScoped<IPromptApplicationService, PromptApplicationService>();
 builder.Services.AddScoped<IRoutingHistoryService, RoutingHistoryService>();
+builder.Services.AddScoped<IAnthropicMessagesRelay, AnthropicMessagesRelay>();
+builder.Services.AddOptions<MessagesRelayOptions>()
+    .Bind(builder.Configuration.GetSection(MessagesRelayOptions.SectionName))
+    .Validate(
+        options => options.IsValid(),
+        $"{MessagesRelayOptions.SectionName}:FirstEventTimeoutSeconds, StreamIdleTimeoutSeconds and CompleteReplyTimeoutSeconds must be at least 1.")
+    .ValidateOnStart();
 builder.Services.AddSingleton(TimeProvider.System);
 
 builder.Services.AddExceptionHandler<CredentialsUnreadableExceptionHandler>();

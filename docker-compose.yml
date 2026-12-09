@@ -31,6 +31,10 @@ services:
       Summarization__Model: ${Summarization__Model:-}
       ApiKeyGateway__BaseUrl: ${ApiKeyGateway__BaseUrl:-https://api.openai.com}
       ApiKeyGateway__ApiKey: ${ApiKeyGateway__ApiKey:-}
+      AnthropicGateway__BaseUrl: ${AnthropicGateway__BaseUrl:-https://api.anthropic.com}
+      MessagesRelay__FirstEventTimeoutSeconds: ${MessagesRelay__FirstEventTimeoutSeconds:-60}
+      MessagesRelay__StreamIdleTimeoutSeconds: ${MessagesRelay__StreamIdleTimeoutSeconds:-120}
+      MessagesRelay__CompleteReplyTimeoutSeconds: ${MessagesRelay__CompleteReplyTimeoutSeconds:-600}
     volumes:
       - dpkeys:/keys
     depends_on:

@@ -33,6 +33,10 @@ public static class InfrastructureExtensions
             .Bind(configuration.GetSection(ApiKeyGatewayOptions.SectionName));
         services.AddOptions<SummarizationOptions>()
             .Bind(configuration.GetSection(SummarizationOptions.SectionName));
+        services.AddOptions<AnthropicGatewayOptions>()
+            .Bind(configuration.GetSection(AnthropicGatewayOptions.SectionName))
+            .Validate(options => options.HasValidBaseUrl(), $"{AnthropicGatewayOptions.SectionName}:BaseUrl must be an absolute http(s) URL.")
+            .ValidateOnStart();
 
         // Typed HttpClients via IHttpClientFactory: credentials stay per-request on the
         // HttpRequestMessage, never baked into the shared handler configuration.
@@ -41,10 +45,14 @@ public static class InfrastructureExtensions
         services.AddHttpClient<AnthropicSubscriptionProvider>();
         services.AddHttpClient<ApiKeyGatewayProvider>();
         services.AddHttpClient<OpenAiTextSummarizationClient>();
+        // A streamed reply may run for many minutes: the relay enforces first-event and idle
+        // timeouts itself, so the client's own 100 s default must not cut streams off.
+        services.AddHttpClient<AnthropicMessagesUpstream>(client => client.Timeout = Timeout.InfiniteTimeSpan);
 
         services.AddTransient<IGatewayProvider>(sp => sp.GetRequiredService<AnthropicSubscriptionProvider>());
         services.AddTransient<IGatewayProvider>(sp => sp.GetRequiredService<ApiKeyGatewayProvider>());
         services.AddTransient<ITextSummarizationClient>(sp => sp.GetRequiredService<OpenAiTextSummarizationClient>());
+        services.AddTransient<IAnthropicMessagesUpstream>(sp => sp.GetRequiredService<AnthropicMessagesUpstream>());
 
         return services;
     }

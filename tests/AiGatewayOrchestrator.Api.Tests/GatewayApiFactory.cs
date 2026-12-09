@@ -9,6 +9,7 @@ using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Http;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using NSubstitute;
@@ -41,6 +42,12 @@ public sealed class GatewayApiFactory(
     public InMemoryRoutingHistoryStore History { get; } = new();
 
     public CapturingLoggerProvider Logs { get; } = new();
+
+    /// <summary>
+    /// When set, every HttpClient the host creates (including the real Anthropic Messages
+    /// upstream, which is not replaced) sends through this handler instead of the network.
+    /// </summary>
+    public HttpMessageHandler? UpstreamHandler { get; set; }
 
     public IGatewayProvider AddProvider(string providerType)
     {
@@ -101,6 +108,9 @@ public sealed class GatewayApiFactory(
         services.AddSingleton(SummarizationClient);
         services.AddSingleton<IRoutingHistoryStore>(History);
         _providers.ForEach(provider => services.AddSingleton(provider));
+        if (UpstreamHandler is { } handler)
+            services.ConfigureAll<HttpClientFactoryOptions>(options =>
+                options.HttpMessageHandlerBuilderActions.Add(builder => builder.PrimaryHandler = handler));
     }
 }
 

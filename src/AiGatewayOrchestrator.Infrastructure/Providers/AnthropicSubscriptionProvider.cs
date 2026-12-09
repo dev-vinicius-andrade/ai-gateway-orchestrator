@@ -5,6 +5,8 @@ using System.Text.Json.Serialization;
 using AiGatewayOrchestrator.Domain.Interfaces;
 using AiGatewayOrchestrator.Domain.Records;
 using AiGatewayOrchestrator.Domain.ValueObjects;
+using AiGatewayOrchestrator.Infrastructure.Configuration;
+using Microsoft.Extensions.Options;
 
 namespace AiGatewayOrchestrator.Infrastructure.Providers;
 
@@ -13,13 +15,14 @@ namespace AiGatewayOrchestrator.Infrastructure.Providers;
 /// exchange), one HttpRequestMessage per call so per-configuration credentials never
 /// touch the shared HttpClient. Model listing with credentials asks GET /v1/models with the
 /// same auth headers as prompts; without credentials it returns the static known catalog.
+/// Both URLs live under <see cref="AnthropicGatewayOptions.BaseUrl"/>.
 /// </summary>
-internal sealed class AnthropicSubscriptionProvider(HttpClient http) : IGatewayProvider
+internal sealed class AnthropicSubscriptionProvider(HttpClient http, IOptions<AnthropicGatewayOptions> options) : IGatewayProvider
 {
     private const string GatewayName = "Anthropic gateway";
     private const string OAuthTokenKey = "oauthAccessToken";
-    private const string MessagesUrl = "https://api.anthropic.com/v1/messages";
-    private const string ModelsUrl = "https://api.anthropic.com/v1/models?limit=100";
+    private const string MessagesPath = "v1/messages";
+    private const string ModelsPath = "v1/models?limit=100";
     private const string AnthropicVersion = "2023-06-01";
     private const int DefaultMaxTokens = 8192;
 
@@ -86,15 +89,15 @@ internal sealed class AnthropicSubscriptionProvider(HttpClient http) : IGatewayP
             ? token
             : throw new ProviderRequestException($"Missing '{OAuthTokenKey}' credential for the Anthropic subscription gateway");
 
-    private static HttpRequestMessage BuildMessagesRequest(GatewayPrompt prompt)
+    private HttpRequestMessage BuildMessagesRequest(GatewayPrompt prompt)
     {
-        var request = CreateAuthenticatedRequest(HttpMethod.Post, MessagesUrl, ResolveToken(prompt.Credentials));
+        var request = CreateAuthenticatedRequest(HttpMethod.Post, options.Value.Url(MessagesPath), ResolveToken(prompt.Credentials));
         request.Content = JsonContent.Create(BuildPayload(prompt), options: JsonOptions);
         return request;
     }
 
-    private static HttpRequestMessage BuildModelsRequest(string token) =>
-        CreateAuthenticatedRequest(HttpMethod.Get, ModelsUrl, token);
+    private HttpRequestMessage BuildModelsRequest(string token) =>
+        CreateAuthenticatedRequest(HttpMethod.Get, options.Value.Url(ModelsPath), token);
 
     // The single place that decides Anthropic auth headers, so prompts and model listing
     // always authenticate the same way.

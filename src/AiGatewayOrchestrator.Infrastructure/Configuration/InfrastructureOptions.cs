@@ -11,6 +11,29 @@ public sealed class ApiKeyGatewayOptions
     public string? ApiKey { get; set; }
 }
 
+public sealed class AnthropicGatewayOptions
+{
+    public const string SectionName = "AnthropicGateway";
+    public const string DefaultBaseUrl = "https://api.anthropic.com";
+
+    /// <summary>Base URL of the Anthropic API used by every <c>anthropic-subscription</c>
+    /// gateway (prompts, model listing and the <c>/v1/messages</c> relay). Overridable so tests
+    /// and smoke runs can point everything at a fake server.</summary>
+    public string BaseUrl { get; set; } = DefaultBaseUrl;
+
+    /// <summary>Absolute URL of <paramref name="relativePath"/> under <see cref="BaseUrl"/>
+    /// (a blank BaseUrl falls back to <see cref="DefaultBaseUrl"/>).</summary>
+    public string Url(string relativePath)
+    {
+        var baseUrl = string.IsNullOrWhiteSpace(BaseUrl) ? DefaultBaseUrl : BaseUrl;
+        return $"{baseUrl.TrimEnd('/')}/{relativePath.TrimStart('/')}";
+    }
+
+    public bool HasValidBaseUrl() =>
+        string.IsNullOrWhiteSpace(BaseUrl)
+        || (Uri.TryCreate(BaseUrl, UriKind.Absolute, out var uri) && (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps));
+}
+
 public sealed class SummarizationOptions
 {
     public const string SectionName = "Summarization";
