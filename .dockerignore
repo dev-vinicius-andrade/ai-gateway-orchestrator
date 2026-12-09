@@ -1,0 +1,15 @@
+# Build context for the API image is the repo root. Keep local build output out of it:
+# host obj/ folders carry machine-specific NuGet paths that break `dotnet publish --no-restore`.
+**/bin/
+**/obj/
+**/TestResults/
+.git/
+.github/
+.claude/
+.vs/
+.idea/
+web/
+tests/
+**/*.user
+.env
+.env.*
