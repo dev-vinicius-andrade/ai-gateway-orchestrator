@@ -17,7 +17,8 @@ namespace AiGatewayOrchestrator.Api.Tests;
 
 /// <summary>
 /// Hosts the real API pipeline with the configuration repository, every gateway provider
-/// and the summarization client replaced by substitutes, so no database or network is
+/// and the summarization client replaced by substitutes and the routing history store by
+/// <see cref="InMemoryRoutingHistoryStore"/> (<see cref="History"/>), so no database or network is
 /// touched (startup migrations are switched off). Register providers and configurations
 /// before the first CreateClient call. Pass <c>apiKey: null</c> to start without
 /// <c>Auth:ApiKey</c>; <paramref name="settings"/> override any configuration key last.
@@ -36,6 +37,8 @@ public sealed class GatewayApiFactory(
     public IGatewayConfigurationRepository Repository { get; } = Substitute.For<IGatewayConfigurationRepository>();
 
     public ITextSummarizationClient SummarizationClient { get; } = Substitute.For<ITextSummarizationClient>();
+
+    public InMemoryRoutingHistoryStore History { get; } = new();
 
     public CapturingLoggerProvider Logs { get; } = new();
 
@@ -91,9 +94,11 @@ public sealed class GatewayApiFactory(
         services.RemoveAll<IGatewayConfigurationRepository>();
         services.RemoveAll<IGatewayProvider>();
         services.RemoveAll<ITextSummarizationClient>();
+        services.RemoveAll<IRoutingHistoryStore>();
 
         services.AddSingleton(Repository);
         services.AddSingleton(SummarizationClient);
+        services.AddSingleton<IRoutingHistoryStore>(History);
         _providers.ForEach(provider => services.AddSingleton(provider));
     }
 }

@@ -5,6 +5,7 @@ using AiGatewayOrchestrator.Domain.Exceptions;
 using AiGatewayOrchestrator.Domain.Interfaces;
 using AiGatewayOrchestrator.Domain.Records;
 using AiGatewayOrchestrator.Domain.ValueObjects;
+using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 using NSubstitute.ExceptionExtensions;
 using Xunit;
@@ -15,9 +16,11 @@ public sealed class RoutingEngineTests
 {
     private readonly IGatewayConfigurationRepository _repository = Substitute.For<IGatewayConfigurationRepository>();
     private readonly IContextSummarizer _summarizer = Substitute.For<IContextSummarizer>();
+    private readonly IRoutingHistoryStore _historyStore = Substitute.For<IRoutingHistoryStore>();
     private readonly List<IGatewayProvider> _providers = [];
 
-    private RoutingEngine CreateSut() => new(_repository, _providers, _summarizer);
+    private RoutingEngine CreateSut() =>
+        new(_repository, _providers, _summarizer, _historyStore, TimeProvider.System, NullLogger<RoutingEngine>.Instance);
 
     private static GatewayPrompt CreatePrompt(string content = "test prompt") =>
         new(content, [new ChatMessage("user", content)], "model-1", EffortLevel.Medium, false);

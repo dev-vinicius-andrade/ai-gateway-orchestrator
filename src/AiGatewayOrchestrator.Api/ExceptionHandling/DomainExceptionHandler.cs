@@ -28,6 +28,7 @@ internal sealed class DomainExceptionHandler : IExceptionHandler
             InvalidEffortLevelException => (StatusCodes.Status400BadRequest, "Bad Request"),
             NoGatewayProviderFoundException => (StatusCodes.Status400BadRequest, "Bad Request"),
             InvalidPromptException => (StatusCodes.Status400BadRequest, "Bad Request"),
+            InvalidRoutingHistoryLimitException => (StatusCodes.Status400BadRequest, "Bad Request"),
             AllGatewaysFailedException => (StatusCodes.Status502BadGateway, "Bad Gateway"),
             GatewayProviderException => (StatusCodes.Status502BadGateway, "Bad Gateway"),
             NoGatewaysConfiguredException => (StatusCodes.Status503ServiceUnavailable, "Service Unavailable"),

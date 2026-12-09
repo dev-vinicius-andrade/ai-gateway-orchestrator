@@ -18,6 +18,8 @@ builder.Services.AddScoped<IRoutingEngine, RoutingEngine>();
 builder.Services.AddScoped<IContextSummarizer, ContextSummarizer>();
 builder.Services.AddScoped<IGatewayRoutingStatusService, GatewayRoutingStatusService>();
 builder.Services.AddScoped<IPromptApplicationService, PromptApplicationService>();
+builder.Services.AddScoped<IRoutingHistoryService, RoutingHistoryService>();
+builder.Services.AddSingleton(TimeProvider.System);
 
 builder.Services.AddExceptionHandler<CredentialsUnreadableExceptionHandler>();
 builder.Services.AddExceptionHandler<DomainExceptionHandler>();

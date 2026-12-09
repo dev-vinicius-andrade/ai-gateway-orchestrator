@@ -40,6 +40,15 @@ public sealed class DatabaseOptions
     public bool MigrateOnStartup { get; set; } = true;
 }
 
+public sealed class RoutingHistoryOptions
+{
+    public const string SectionName = "RoutingHistory";
+
+    /// <summary>How many of the newest routing history entries are kept; older ones are
+    /// deleted after each insert. Must be at least 1.</summary>
+    public int MaxEntries { get; set; } = 1000;
+}
+
 public sealed class DataProtectionKeyStorageOptions
 {
     public const string SectionName = "DataProtection";

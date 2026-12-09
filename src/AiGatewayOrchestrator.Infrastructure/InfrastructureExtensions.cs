@@ -21,6 +21,11 @@ public static class InfrastructureExtensions
 
         services.AddCredentialProtection(configuration);
         services.AddScoped<IGatewayConfigurationRepository, PostgresGatewayConfigurationRepository>();
+        services.AddScoped<IRoutingHistoryStore, PostgresRoutingHistoryStore>();
+        services.AddOptions<RoutingHistoryOptions>()
+            .Bind(configuration.GetSection(RoutingHistoryOptions.SectionName))
+            .Validate(options => options.MaxEntries >= 1, $"{RoutingHistoryOptions.SectionName}:MaxEntries must be at least 1.")
+            .ValidateOnStart();
 
         services.AddOptions<DatabaseOptions>()
             .Bind(configuration.GetSection(DatabaseOptions.SectionName));
