@@ -16,8 +16,8 @@ namespace AiGatewayOrchestrator.Application.Services;
 
 /// <summary>
 /// Anthropic-compatible <c>/v1/messages</c> relay for clients such as Claude Code, which send
-/// the whole conversation on every turn: the request goes to the <c>anthropic-subscription</c>
-/// gateways in priority order, unchanged except for auth, model and a default effort.
+/// the whole conversation on every turn: the request goes to the Anthropic gateways
+/// (<c>anthropic-subscription</c> and <c>anthropic-api-key</c>) in priority order, unchanged except for auth, model and a default effort.
 /// <list type="bullet">
 /// <item>A gateway that fails before replying (network error, timeout, 401/403/404/408/409/429,
 /// 5xx, 529) is replaced by the next one with the same body. 400 and 413 go back verbatim.</item>
@@ -35,9 +35,6 @@ public sealed class AnthropicMessagesRelay(
     TimeProvider timeProvider,
     ILogger<AnthropicMessagesRelay> logger) : IAnthropicMessagesRelay
 {
-    /// <summary>The only provider type the relay sends Messages requests to.</summary>
-    public const string AnthropicProviderType = "anthropic-subscription";
-
     private const int ServiceUnavailable = 503;
     private const int Overloaded = 529;
 
@@ -83,16 +80,15 @@ public sealed class AnthropicMessagesRelay(
     }
 
     private static bool IsAnthropicGateway(GatewayConfiguration configuration) =>
-        string.Equals(configuration.ProviderType, AnthropicProviderType, StringComparison.OrdinalIgnoreCase);
+        AnthropicProviderTypes.IsAnthropic(configuration.ProviderType);
 
     private void LogSkippedGateways(IEnumerable<GatewayConfiguration> skipped)
     {
         foreach (var configuration in skipped)
             logger.LogDebug(
-                "Messages relay skips gateway {GatewayName}: provider type {ProviderType} is not {AnthropicProviderType}",
+                "Messages relay skips gateway {GatewayName}: provider type {ProviderType} does not speak the Anthropic Messages API",
                 configuration.Name,
-                configuration.ProviderType,
-                AnthropicProviderType);
+                configuration.ProviderType);
     }
 
     private static Task ReplyUnavailableAsync(GatewaySelection selection, IMessagesResponseSink sink, CancellationToken cancellationToken) =>
@@ -400,8 +396,10 @@ public sealed class AnthropicMessagesRelay(
     private sealed record GatewaySelection(IReadOnlyList<GatewayConfiguration> Gateways, bool ConfiguredAny)
     {
         public string UnavailableMessage => ConfiguredAny
-            ? $"No {AnthropicProviderType} gateway is configured. The Messages relay only uses {AnthropicProviderType} gateways."
-            : "No gateway configurations exist. Configure at least one anthropic-subscription gateway.";
+            ? $"No Anthropic gateway is configured. The Messages relay only uses {AnthropicGatewayTypes} gateways."
+            : $"No gateway configurations exist. Configure at least one {AnthropicGatewayTypes} gateway.";
+
+        private static string AnthropicGatewayTypes => string.Join(" or ", AnthropicProviderTypes.All);
     }
 
     /// <summary>

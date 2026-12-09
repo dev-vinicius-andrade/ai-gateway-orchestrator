@@ -90,6 +90,7 @@ public sealed class AnthropicSubscriptionProviderTests
         Assert.Equal("https://api.anthropic.com/v1/models?limit=100", request.RequestUri!.ToString());
         Assert.Equal("Bearer oauth-token-123", request.Headers.Authorization?.ToString());
         Assert.Equal("2023-06-01", request.Headers.GetValues("anthropic-version").Single());
+        Assert.Equal("oauth-2025-04-20", request.Headers.GetValues("anthropic-beta").Single());
         Assert.False(request.Headers.Contains("x-api-key"));
     }
 

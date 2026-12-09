@@ -42,7 +42,7 @@ public sealed class AnthropicMessagesRelayTests
     private AnthropicMessagesRelay CreateSut() =>
         new(_repository, _upstream, _historyStore, Options.Create(_options), TimeProvider.System, NullLogger<AnthropicMessagesRelay>.Instance);
 
-    private static GatewayConfiguration CreateGateway(string name, int priority, string modelId, string providerType = AnthropicMessagesRelay.AnthropicProviderType) =>
+    private static GatewayConfiguration CreateGateway(string name, int priority, string modelId, string providerType = AnthropicProviderTypes.Subscription) =>
         GatewayConfiguration.Create(
             name,
             providerType,
@@ -597,6 +597,20 @@ public sealed class AnthropicMessagesRelayTests
         var attempt = Assert.Single(SingleHistoryEntry().Attempts);
         Assert.Equal("Backup", attempt.GatewayName);
         Assert.Equal(1, attempt.Order);
+    }
+
+    [Fact]
+    public async Task AnthropicApiKeyGateway_IsUsedAsAFailoverTarget()
+    {
+        var company = CreateGateway("Company", 2, "claude-opus-5-5", providerType: AnthropicProviderTypes.ApiKey);
+        UseGateways(CreateGateway("Primary", 1, "claude-opus-5-5"), company);
+        _upstream.Answers("Primary", 429, "{}");
+        _upstream.Streams("Company", Sse.TextReply("msg_company", 2, "Hi"));
+
+        await RelayAsync();
+
+        _sink.AssertWellFormed();
+        Assert.Equal(["Primary", "Company"], SingleHistoryEntry().Attempts.Select(a => a.GatewayName));
     }
 
     // ---- non-streamed -----------------------------------------------------------------

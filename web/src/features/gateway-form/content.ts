@@ -22,6 +22,7 @@ export const gatewayFormContent = {
   /** Manual-entry model example per provider type; unknown types get none. */
   modelExamples: {
     "anthropic-subscription": "claude-fable-5-2",
+    "anthropic-api-key": "claude-opus-5-5",
     "api-key": "gpt-4o-mini",
   } as Readonly<Record<string, string>>,
   modelManualLabel: "Model ID (manual entry)",
@@ -35,6 +36,7 @@ export const gatewayFormContent = {
   /** Credential keys each provider type reads; unknown types get no hint. */
   credentialKeys: {
     "anthropic-subscription": ["oauthAccessToken"],
+    "anthropic-api-key": ["apiKey"],
     "api-key": ["baseUrl", "apiKey"],
   } as Readonly<Record<string, readonly string[]>>,
   credentialsExpectedKeysHint: (keys: readonly string[]) =>

@@ -107,6 +107,51 @@ public sealed class AnthropicMessagesUpstreamTests
             string.Join(",", _handler.Request.Headers.GetValues("anthropic-beta")));
     }
 
+    private static GatewayConfiguration ApiKeyGateway(IReadOnlyDictionary<string, string>? credentials = null) =>
+        GatewayConfiguration.Create(
+            "Company key",
+            "anthropic-api-key",
+            Priority.From(2),
+            "claude-opus-5-5",
+            EffortLevel.High,
+            ultraMode: false,
+            credentials ?? new Dictionary<string, string> { ["apiKey"] = "sk-ant-api-test" });
+
+    [Fact]
+    public async Task SendAsync_ApiKeyGateway_SendsXApiKeyWithoutBearerOrOAuthBeta()
+    {
+        _handler.NextResponse = Sse("");
+        var headers = new AnthropicClientHeaders(null, ["claude-code-20250219, oauth-2025-04-20"]);
+
+        using var _ = await CreateSut().SendAsync(Request(headers: headers, gateway: ApiKeyGateway()));
+
+        var request = _handler.Request!;
+        Assert.Equal("sk-ant-api-test", request.Headers.GetValues("x-api-key").Single());
+        Assert.Null(request.Headers.Authorization);
+        Assert.Equal("claude-code-20250219", string.Join(",", request.Headers.GetValues("anthropic-beta")));
+    }
+
+    [Fact]
+    public async Task SendAsync_ApiKeyGatewayWithoutClientBetas_SendsNoBetaHeader()
+    {
+        _handler.NextResponse = Sse("");
+
+        using var _ = await CreateSut().SendAsync(Request(gateway: ApiKeyGateway()));
+
+        Assert.False(_handler.Request!.Headers.Contains("anthropic-beta"));
+    }
+
+    [Fact]
+    public async Task SendAsync_ApiKeyGatewayWithoutKey_ThrowsBeforeSending()
+    {
+        var gateway = ApiKeyGateway(new Dictionary<string, string> { ["oauthAccessToken"] = Token });
+
+        var ex = await Assert.ThrowsAsync<ProviderRequestException>(() => CreateSut().SendAsync(Request(gateway: gateway)));
+
+        Assert.Contains("'apiKey'", ex.Message);
+        Assert.Null(_handler.Request);
+    }
+
     [Fact]
     public async Task SendAsync_ReplacesModelDefaultsEffortAndKeepsEveryOtherField()
     {

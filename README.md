@@ -100,7 +100,7 @@ ASP.NET configuration keys map to environment variables with `__` as the section
 | `ApiKeyGateway__BaseUrl` | API | `https://api.openai.com` | Default OpenAI-compatible service, used only by `GET /api/models/api-key` (model list on the create form). |
 | `ApiKeyGateway__ApiKey` | API | empty | API key for that listing. Without it the create form falls back to manual model entry. |
 | `RoutingHistory__MaxEntries` | API | `1000` | Number of routing history entries kept; older ones are deleted. |
-| `AnthropicGateway__BaseUrl` | API | `https://api.anthropic.com` | Base URL of the Anthropic API used by every `anthropic-subscription` gateway (prompts, model listing and the `/v1/messages` relay). Point it at a fake server for smoke tests. |
+| `AnthropicGateway__BaseUrl` | API | `https://api.anthropic.com` | Base URL of the Anthropic API used by every `anthropic-subscription` and `anthropic-api-key` gateway (prompts, model listing and the `/v1/messages` relay). Point it at a fake server for smoke tests. |
 | `MessagesRelay__FirstEventTimeoutSeconds` | API | `60` | `/v1/messages` relay: seconds a gateway may take to send response headers and the first event of a streamed reply before the relay fails over. |
 | `MessagesRelay__CompleteReplyTimeoutSeconds` | API | `600` | `/v1/messages` relay: seconds a non-streamed call (`"stream": false`, `count_tokens`) may take for the whole reply before the relay fails over. |
 | `MessagesRelay__StreamIdleTimeoutSeconds` | API | `120` | `/v1/messages` relay: longest silence, in seconds, between two events of a streamed reply (`ping` events count) before the gateway is treated as dead. |
@@ -114,6 +114,7 @@ A gateway configuration has a `providerType`, which is set when it is created, m
 | `providerType` | Credential keys | Behaviour |
 | --- | --- | --- |
 | `anthropic-subscription` | `oauthAccessToken` | Calls `https://api.anthropic.com/v1/messages` (base URL: `AnthropicGateway__BaseUrl`) with the token as a Bearer token. Models are listed from `https://api.anthropic.com/v1/models` with the gateway's own token; without a token the fixed list (Claude Fable 5.2, Opus 5.5, Sonnet 5.5, Haiku 5.5) is shown. Effort is passed through as `low`/`medium`/`high`/`max`. |
+| `anthropic-api-key` | `apiKey` | Same as `anthropic-subscription`, but authenticates with an Anthropic API key (pay per token, e.g. company billing) sent as `x-api-key`, without the OAuth beta. |
 | `api-key` | `baseUrl`, `apiKey` | Calls `{baseUrl}/v1/chat/completions` on any OpenAI-compatible service with the key as a Bearer token. Models come from `{baseUrl}/v1/models` of that gateway; `ApiKeyGateway__BaseUrl` is only used when listing by provider type, before a gateway exists. Effort `max` is sent as `high`. |
 
 ## API
@@ -189,15 +190,15 @@ claude
 
 How a call is relayed:
 
-- Claude Code sends the whole conversation (tool calls and results included) on every turn. The gateway forwards the request body unchanged to the `anthropic-subscription` gateways in priority order, except that `model` becomes the gateway's configured model and, when the request sets no `output_config.effort`, the gateway's effort level is added. Each gateway authenticates with its own OAuth token; the client's key is never forwarded. `anthropic-version` and `anthropic-beta` are passed through (the OAuth beta is always added).
+- Claude Code sends the whole conversation (tool calls and results included) on every turn. The gateway forwards the request body unchanged to the Anthropic gateways (`anthropic-subscription` and `anthropic-api-key`, mixed freely) in priority order, except that `model` becomes the gateway's configured model and, when the request sets no `output_config.effort`, the gateway's effort level is added. Each gateway authenticates with its own credential (subscription OAuth token or Anthropic API key); the client's key is never forwarded. `anthropic-version` and `anthropic-beta` are passed through (the OAuth beta is added for subscription gateways and removed for API-key gateways).
 - **Failover before the reply starts**: on a network error, a timeout (`MessagesRelay__FirstEventTimeoutSeconds` for streamed calls, `MessagesRelay__CompleteReplyTimeoutSeconds` for non-streamed ones) or HTTP 401, 403, 404, 408, 409, 429, 5xx or 529, the same request goes to the next gateway. HTTP 400 and 413 describe the request itself and are returned to the client unchanged.
 - **Mid-stream takeover**: if a gateway dies while streaming (connection lost, an upstream `error` event, no event for `MessagesRelay__StreamIdleTimeoutSeconds`), the client's stream stays open and the next gateway continues the same reply. It receives the conversation plus the content already delivered and an instruction to continue where it stopped; the client sees one message with one `message_start` and one `message_stop`, and text interrupted mid-sentence continues in the same block. If the gateway had already sent its final `message_delta` (only `message_stop` was missing), the reply is complete and is ended right there with that gateway's stop reason. If a tool call had already been delivered, the message is ended right there with `stop_reason: "tool_use"` (Claude Code runs the tool and sends the next turn normally).
-- Errors produced by the gateway itself use Anthropic's error shape: 503 `api_error` when no `anthropic-subscription` gateway is configured, 529 `overloaded_error` (naming each gateway and why it failed) when every gateway failed. If every gateway fails after the stream started, the stream ends with an `error` event.
+- Errors produced by the gateway itself use Anthropic's error shape: 503 `api_error` when no Anthropic gateway is configured, 529 `overloaded_error` (naming each gateway and why it failed) when every gateway failed. If every gateway fails after the stream started, the stream ends with an `error` event.
 - Every `/v1/messages` call gets a routing history entry (no prompt or response content). `count_tokens` calls are not recorded.
 
 Limits:
 
-- Only `anthropic-subscription` gateways are used; `api-key` gateways are skipped.
+- Only `anthropic-subscription` and `anthropic-api-key` gateways are used; `api-key` (OpenAI-compatible) gateways are skipped.
 - Request bodies up to 32 MB are accepted (Anthropic's own limit).
 - The gateway's configured model replaces the model Claude Code asks for.
 - Text streams live, but thinking blocks and tool calls are delivered whole once each one is complete (so an interruption never leaves half a tool call or a thinking block without its signature). Claude Code therefore shows them in one piece instead of token by token.

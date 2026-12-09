@@ -1,5 +1,5 @@
 /** Provider types the create form offers. */
-export type ProviderType = "anthropic-subscription" | "api-key";
+export type ProviderType = "anthropic-subscription" | "anthropic-api-key" | "api-key";
 export type EffortLevel = "low" | "medium" | "high" | "max";
 
 export interface GatewayConfiguration {

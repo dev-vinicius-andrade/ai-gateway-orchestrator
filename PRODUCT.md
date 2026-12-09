@@ -31,7 +31,7 @@ Served by the .NET 11 API (port 8080 in docker-compose; Vite dev proxy in develo
 - History deep link: /history?entry=<id> expands that entry, scrolls it into view and focuses its toggle (or the row when it has no attempts to expand), once per visit; an unknown id is ignored.
 - Unknown addresses show a "Page not found" empty state inside the shell with a "Go to dashboard" action.
 - Contract facts the UI must preserve: credentials are write-only (API never returns them; sending empty credentials wipes stored ones); providerType is create-only (PUT has no field), and older rows may carry a provider type the UI does not know — it is shown as-is.
-- Expected credential keys: anthropic-subscription reads oauthAccessToken; api-key reads baseUrl and apiKey. Other keys are saved but warned about.
+- Expected credential keys: anthropic-subscription reads oauthAccessToken; anthropic-api-key reads apiKey; api-key reads baseUrl and apiKey. Other keys are saved but warned about.
 - Status comes from GET /api/gateway-configurations/{id}/status, which probes the provider with that gateway's credentials: reachable / unreachable / unknown, with a short safe detail when not reachable.
 - ASSUMPTION (unconfirmed): single user, no auth in front — homelab network exposure only.
 

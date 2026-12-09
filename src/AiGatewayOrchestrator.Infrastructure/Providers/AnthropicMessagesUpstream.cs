@@ -1,19 +1,18 @@
-using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using AiGatewayOrchestrator.Application.Interfaces;
 using AiGatewayOrchestrator.Application.Models;
-using AiGatewayOrchestrator.Domain.Entities;
 using AiGatewayOrchestrator.Infrastructure.Configuration;
 using Microsoft.Extensions.Options;
 
 namespace AiGatewayOrchestrator.Infrastructure.Providers;
 
 /// <summary>
-/// Sends a relayed Messages API request to one <c>anthropic-subscription</c> gateway with the
-/// gateway's OAuth token as a Bearer token (the client's own key is never forwarded). The body
+/// Sends a relayed Messages API request to one Anthropic gateway, authenticated with the
+/// gateway's own credential (see <see cref="AnthropicAuth"/>; the client's own key is never
+/// forwarded). The body
 /// is the client's, with <c>model</c> replaced by the gateway's model and, for
 /// <c>/v1/messages</c>, <c>output_config.effort</c> defaulted to the gateway's effort when the
 /// client set none. The HttpClient has no timeout (registered with an infinite one): the
@@ -22,9 +21,7 @@ namespace AiGatewayOrchestrator.Infrastructure.Providers;
 internal sealed class AnthropicMessagesUpstream(HttpClient http, IOptions<AnthropicGatewayOptions> options) : IAnthropicMessagesUpstream
 {
     private const string GatewayName = "Anthropic gateway";
-    private const string OAuthTokenKey = "oauthAccessToken";
     private const string DefaultAnthropicVersion = "2023-06-01";
-    private const string OAuthBeta = "oauth-2025-04-20";
 
     private static readonly JsonSerializerOptions BodySerializerOptions = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
 
@@ -43,9 +40,8 @@ internal sealed class AnthropicMessagesUpstream(HttpClient http, IOptions<Anthro
     private HttpRequestMessage BuildRequest(UpstreamMessagesRequest request)
     {
         var httpRequest = new HttpRequestMessage(HttpMethod.Post, options.Value.Url(EndpointPath(request.Endpoint)));
-        httpRequest.Headers.Authorization = new AuthenticationHeaderValue("Bearer", ResolveToken(request.Gateway));
+        AnthropicAuth.Apply(httpRequest, request.Gateway.ProviderType, request.Gateway.Credentials, request.Headers.Beta);
         httpRequest.Headers.TryAddWithoutValidation("anthropic-version", ResolveVersion(request.Headers));
-        httpRequest.Headers.TryAddWithoutValidation("anthropic-beta", MergeBetas(request.Headers.Beta));
         httpRequest.Content = new StringContent(
             BuildBody(request).ToJsonString(BodySerializerOptions),
             Encoding.UTF8,
@@ -60,20 +56,8 @@ internal sealed class AnthropicMessagesUpstream(HttpClient http, IOptions<Anthro
         _ => throw new ArgumentOutOfRangeException(nameof(endpoint), endpoint, "Unknown Messages endpoint."),
     };
 
-    private static string ResolveToken(GatewayConfiguration gateway) =>
-        gateway.Credentials.TryGetValue(OAuthTokenKey, out var token) && !string.IsNullOrWhiteSpace(token)
-            ? token
-            : throw new ProviderRequestException($"Missing '{OAuthTokenKey}' credential for the Anthropic subscription gateway");
-
     private static string ResolveVersion(AnthropicClientHeaders headers) =>
         string.IsNullOrWhiteSpace(headers.Version) ? DefaultAnthropicVersion : headers.Version.Trim();
-
-    /// <summary>The client's betas (each header value may itself be comma-joined) plus the OAuth beta, deduplicated in order.</summary>
-    internal static string MergeBetas(IEnumerable<string> clientBetas) =>
-        string.Join(",", clientBetas
-            .SelectMany(value => value.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
-            .Append(OAuthBeta)
-            .Distinct(StringComparer.OrdinalIgnoreCase));
 
     /// <summary>A copy of the client body for this gateway; the relay's body is never modified.</summary>
     internal static JsonObject BuildBody(UpstreamMessagesRequest request)

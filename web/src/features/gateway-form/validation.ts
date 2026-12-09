@@ -2,7 +2,7 @@ import type { Credentials, EffortLevel, ProviderType } from "../../api/types";
 import { gatewayFormContent as content } from "./content";
 
 export const EFFORT_LEVELS: readonly EffortLevel[] = ["low", "medium", "high", "max"];
-export const PROVIDER_TYPES: readonly ProviderType[] = ["anthropic-subscription", "api-key"];
+export const PROVIDER_TYPES: readonly ProviderType[] = ["anthropic-subscription", "anthropic-api-key", "api-key"];
 
 export type GatewayFormField =
   | "name"

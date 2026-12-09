@@ -294,6 +294,17 @@ describe("gateway form: provider-specific hints", () => {
     expect(screen.getByLabelText("Key")).toHaveAttribute("placeholder", "e.g. oauthAccessToken");
   });
 
+  it("shows the anthropic-api-key credential key", async () => {
+    installFetchStub({ models: [] });
+    const user = userEvent.setup();
+    renderApp("/gateways/new");
+    await screen.findByRole("textbox", { name: "Model" });
+
+    await user.selectOptions(screen.getByLabelText("Provider type"), "anthropic-api-key");
+    expect(await screen.findByText("Expected keys: apiKey.")).toBeInTheDocument();
+    expect(screen.getByLabelText("Key")).toHaveAttribute("placeholder", "e.g. apiKey");
+  });
+
   it("shows api-key credential keys, warns on an unexpected key without blocking submit", async () => {
     const api = installFetchStub({ models: [] });
     const user = userEvent.setup();
@@ -399,6 +410,6 @@ describe("unknown provider types from older rows", () => {
 
     const select = await screen.findByLabelText("Provider type");
     const options = within(select).getAllByRole("option").map((option) => option.textContent);
-    expect(options).toEqual(["anthropic-subscription", "api-key"]);
+    expect(options).toEqual(["anthropic-subscription", "anthropic-api-key", "api-key"]);
   });
 });

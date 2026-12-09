@@ -43,6 +43,7 @@ public static class InfrastructureExtensions
         // Forwarding registrations are transient so typed clients never outlive an
         // IHttpClientFactory handler lifetime (no captive dependency).
         services.AddHttpClient<AnthropicSubscriptionProvider>();
+        services.AddHttpClient<AnthropicApiKeyProvider>();
         services.AddHttpClient<ApiKeyGatewayProvider>();
         services.AddHttpClient<OpenAiTextSummarizationClient>();
         // A streamed reply may run for many minutes: the relay enforces first-event and idle
@@ -50,6 +51,7 @@ public static class InfrastructureExtensions
         services.AddHttpClient<AnthropicMessagesUpstream>(client => client.Timeout = Timeout.InfiniteTimeSpan);
 
         services.AddTransient<IGatewayProvider>(sp => sp.GetRequiredService<AnthropicSubscriptionProvider>());
+        services.AddTransient<IGatewayProvider>(sp => sp.GetRequiredService<AnthropicApiKeyProvider>());
         services.AddTransient<IGatewayProvider>(sp => sp.GetRequiredService<ApiKeyGatewayProvider>());
         services.AddTransient<ITextSummarizationClient>(sp => sp.GetRequiredService<OpenAiTextSummarizationClient>());
         services.AddTransient<IAnthropicMessagesUpstream>(sp => sp.GetRequiredService<AnthropicMessagesUpstream>());
