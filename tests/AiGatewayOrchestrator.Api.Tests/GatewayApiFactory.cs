@@ -45,6 +45,7 @@ public sealed class GatewayApiFactory(
     public IGatewayProvider AddProvider(string providerType)
     {
         var provider = Substitute.For<IGatewayProvider>();
+        provider.ProviderType.Returns(providerType);
         provider.CanHandle(providerType).Returns(true);
         _providers.Add(provider);
         return provider;

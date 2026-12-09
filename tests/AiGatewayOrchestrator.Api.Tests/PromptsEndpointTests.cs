@@ -81,10 +81,13 @@ public sealed class PromptsEndpointTests
         Assert.Equal("four", body.RootElement.GetProperty("content").GetString());
         Assert.Equal("model-secondary", body.RootElement.GetProperty("modelUsed").GetString());
         Assert.NotNull(secondReceived);
-        Assert.Equal(2, secondReceived.Messages.Count);
-        Assert.Equal("system", secondReceived.Messages[0].Role);
-        Assert.Contains("primary", secondReceived.Messages[0].Content);
-        Assert.Equal(new ChatMessage("user", "user asked what 2+2 is"), secondReceived.Messages[1]);
+        // [caller system prompt, failure notice, summary (system), latest user question verbatim]
+        Assert.Equal(4, secondReceived.Messages.Count);
+        Assert.Equal(new ChatMessage("system", "be brief"), secondReceived.Messages[0]);
+        Assert.Equal("system", secondReceived.Messages[1].Role);
+        Assert.Contains("primary", secondReceived.Messages[1].Content);
+        Assert.Equal(new ChatMessage("system", "user asked what 2+2 is"), secondReceived.Messages[2]);
+        Assert.Equal(new ChatMessage("user", "what is 2+2?"), secondReceived.Messages[3]);
         Assert.Equal("model-secondary", secondReceived.ModelId);
         Assert.Same(SecondCredentials, secondReceived.Credentials);
     }

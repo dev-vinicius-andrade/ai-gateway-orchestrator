@@ -22,10 +22,17 @@ internal sealed class PostgresGatewayConfigurationRepository(
     {
         var entities = await context.GatewayConfigurations
             .AsNoTracking()
-            .OrderBy(e => e.Priority)
             .ToListAsync(cancellationToken);
 
-        return entities.Select(mapping.ToDomain).ToList();
+        // Same-priority gateways need a stable order: oldest first, then by id. Sorted in
+        // memory (the table holds a handful of rows) so every database provider orders the
+        // DateTimeOffset tie-breaker the same way.
+        return entities
+            .OrderBy(e => e.Priority)
+            .ThenBy(e => e.CreatedAt)
+            .ThenBy(e => e.Id)
+            .Select(mapping.ToDomain)
+            .ToList();
     }
 
     public async Task<GatewayConfiguration> AddAsync(GatewayConfiguration configuration, CancellationToken cancellationToken = default)

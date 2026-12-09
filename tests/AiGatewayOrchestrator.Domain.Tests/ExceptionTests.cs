@@ -44,6 +44,24 @@ public sealed class ExceptionTests
     }
 
     [Fact]
+    public void NoGatewayProviderFoundException_WithSupportedTypes_ListsThem()
+    {
+        var ex = new NoGatewayProviderFoundException("typo", ["anthropic-subscription", "api-key"]);
+
+        Assert.Contains("'typo'", ex.Message);
+        Assert.Contains("anthropic-subscription, api-key", ex.Message);
+    }
+
+    [Fact]
+    public void InvalidGatewayConfigurationException_IsDomainException()
+    {
+        var ex = InvalidGatewayConfigurationException.TooLong("name", 256);
+
+        Assert.Contains("256", ex.Message);
+        Assert.IsAssignableFrom<DomainException>(ex);
+    }
+
+    [Fact]
     public void AllGatewaysFailedException_ContainsFailures()
     {
         var failures = new List<string> { "error1", "error2" };

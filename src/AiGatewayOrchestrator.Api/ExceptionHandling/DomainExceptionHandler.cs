@@ -26,6 +26,7 @@ internal sealed class DomainExceptionHandler : IExceptionHandler
             GatewayNotFoundException => (StatusCodes.Status404NotFound, "Not Found"),
             InvalidPriorityException => (StatusCodes.Status400BadRequest, "Bad Request"),
             InvalidEffortLevelException => (StatusCodes.Status400BadRequest, "Bad Request"),
+            InvalidGatewayConfigurationException => (StatusCodes.Status400BadRequest, "Bad Request"),
             NoGatewayProviderFoundException => (StatusCodes.Status400BadRequest, "Bad Request"),
             InvalidPromptException => (StatusCodes.Status400BadRequest, "Bad Request"),
             InvalidRoutingHistoryLimitException => (StatusCodes.Status400BadRequest, "Bad Request"),

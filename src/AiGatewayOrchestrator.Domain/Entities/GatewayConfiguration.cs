@@ -1,9 +1,15 @@
+using AiGatewayOrchestrator.Domain.Exceptions;
 using AiGatewayOrchestrator.Domain.ValueObjects;
 
 namespace AiGatewayOrchestrator.Domain.Entities;
 
 public sealed class GatewayConfiguration
 {
+    // Match the database column lengths (GatewayDbContext uses these constants).
+    public const int MaxNameLength = 256;
+    public const int MaxProviderTypeLength = 128;
+    public const int MaxModelIdLength = 256;
+
     public Guid Id { get; }
     public string Name { get; private set; }
     public string ProviderType { get; private set; }
@@ -48,19 +54,16 @@ public sealed class GatewayConfiguration
         bool ultraMode,
         IReadOnlyDictionary<string, string> credentials)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(name);
-        ArgumentException.ThrowIfNullOrWhiteSpace(providerType);
-        ArgumentException.ThrowIfNullOrWhiteSpace(modelId);
         ArgumentNullException.ThrowIfNull(credentials);
 
         var now = DateTimeOffset.UtcNow;
 
         return new GatewayConfiguration(
             Guid.CreateVersion7(),
-            name,
-            providerType,
+            RequireText(name, "name", MaxNameLength),
+            RequireText(providerType, "providerType", MaxProviderTypeLength),
             priority,
-            modelId,
+            RequireText(modelId, "modelId", MaxModelIdLength),
             effortLevel,
             ultraMode,
             credentials,
@@ -87,10 +90,15 @@ public sealed class GatewayConfiguration
         UpdatedAt = DateTimeOffset.UtcNow;
     }
 
+    public void Rename(string name)
+    {
+        Name = RequireText(name, "name", MaxNameLength);
+        UpdatedAt = DateTimeOffset.UtcNow;
+    }
+
     public void UpdateModel(string modelId)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(modelId);
-        ModelId = modelId;
+        ModelId = RequireText(modelId, "modelId", MaxModelIdLength);
         UpdatedAt = DateTimeOffset.UtcNow;
     }
 
@@ -111,5 +119,13 @@ public sealed class GatewayConfiguration
         ArgumentNullException.ThrowIfNull(credentials);
         Credentials = credentials;
         UpdatedAt = DateTimeOffset.UtcNow;
+    }
+
+    private static string RequireText(string? value, string field, int maxLength)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+            throw InvalidGatewayConfigurationException.Blank(field);
+
+        return value.Length <= maxLength ? value : throw InvalidGatewayConfigurationException.TooLong(field, maxLength);
     }
 }

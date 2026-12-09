@@ -235,6 +235,46 @@ public sealed class AnthropicSubscriptionProviderTests
     }
 
     [Fact]
+    public async Task SendPromptAsync_JoinsAllSystemMessagesInOrderIntoSystemField()
+    {
+        _handler.NextResponse = JsonBody("{\"content\":[{\"type\":\"text\",\"text\":\"hi\"}]}");
+        var prompt = CreatePrompt(TokenCredentials()) with
+        {
+            Messages =
+            [
+                new ChatMessage("system", "caller prompt"),
+                new ChatMessage("system", "failover notice"),
+                new ChatMessage("user", "hello"),
+            ],
+        };
+
+        await _provider.SendPromptAsync(prompt);
+
+        using var body = JsonDocument.Parse(_handler.Body!);
+        Assert.Equal("caller prompt\n\nfailover notice", body.RootElement.GetProperty("system").GetString());
+        var messages = body.RootElement.GetProperty("messages");
+        Assert.Equal(1, messages.GetArrayLength());
+        Assert.Equal("user", messages[0].GetProperty("role").GetString());
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("   ")]
+    public async Task SendPromptAsync_BlankText_ThrowsSoTheEngineFailsOver(string text)
+    {
+        _handler.NextResponse = JsonBody($"{{\"model\":\"m\",\"content\":[{{\"type\":\"text\",\"text\":\"{text}\"}}]}}");
+
+        var exception = await Assert.ThrowsAsync<ProviderRequestException>(
+            () => _provider.SendPromptAsync(CreatePrompt(TokenCredentials())));
+
+        Assert.Contains("empty content", exception.Message);
+    }
+
+    [Fact]
+    public void ProviderType_IsAnthropicSubscription() =>
+        Assert.Equal("anthropic-subscription", _provider.ProviderType);
+
+    [Fact]
     public async Task SendPromptAsync_MapsResponseToGatewayResponse()
     {
         _handler.NextResponse = JsonBody(

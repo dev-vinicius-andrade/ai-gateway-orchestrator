@@ -1,4 +1,5 @@
 using AiGatewayOrchestrator.Domain.Entities;
+using AiGatewayOrchestrator.Domain.Exceptions;
 using AiGatewayOrchestrator.Domain.ValueObjects;
 using Xunit;
 
@@ -33,27 +34,63 @@ public sealed class GatewayConfigurationTests
     }
 
     [Fact]
-    public void Create_NullName_ThrowsArgumentNullException()
+    public void Create_NullName_ThrowsInvalidGatewayConfigurationException()
     {
-        Assert.Throws<ArgumentNullException>(() => GatewayConfiguration.Create(
+        Assert.Throws<InvalidGatewayConfigurationException>(() => GatewayConfiguration.Create(
             null!, "openai", Priority.From(1), "gpt-4",
             EffortLevel.Low, false, TestCredentials));
     }
 
     [Fact]
-    public void Create_EmptyProviderType_ThrowsArgumentException()
+    public void Create_EmptyProviderType_ThrowsInvalidGatewayConfigurationException()
     {
-        Assert.Throws<ArgumentException>(() => GatewayConfiguration.Create(
+        Assert.Throws<InvalidGatewayConfigurationException>(() => GatewayConfiguration.Create(
             "name", "", Priority.From(1), "gpt-4",
             EffortLevel.Low, false, TestCredentials));
     }
 
     [Fact]
-    public void Create_WhitespaceModelId_ThrowsArgumentException()
+    public void Create_WhitespaceModelId_ThrowsInvalidGatewayConfigurationException()
     {
-        Assert.Throws<ArgumentException>(() => GatewayConfiguration.Create(
+        Assert.Throws<InvalidGatewayConfigurationException>(() => GatewayConfiguration.Create(
             "name", "openai", Priority.From(1), "   ",
             EffortLevel.Low, false, TestCredentials));
+    }
+
+    [Theory]
+    [InlineData(GatewayConfiguration.MaxNameLength + 1, 1, 1, "name")]
+    [InlineData(1, GatewayConfiguration.MaxProviderTypeLength + 1, 1, "providerType")]
+    [InlineData(1, 1, GatewayConfiguration.MaxModelIdLength + 1, "modelId")]
+    public void Create_TextOverColumnLength_ThrowsNamingTheField(int nameLength, int providerTypeLength, int modelIdLength, string field)
+    {
+        var ex = Assert.Throws<InvalidGatewayConfigurationException>(() => GatewayConfiguration.Create(
+            new string('n', nameLength), new string('p', providerTypeLength), Priority.From(1),
+            new string('m', modelIdLength), EffortLevel.Low, false, TestCredentials));
+
+        Assert.Contains($"'{field}'", ex.Message);
+    }
+
+    [Fact]
+    public void Create_TextAtColumnLength_Succeeds()
+    {
+        var config = GatewayConfiguration.Create(
+            new string('n', GatewayConfiguration.MaxNameLength),
+            new string('p', GatewayConfiguration.MaxProviderTypeLength),
+            Priority.From(1),
+            new string('m', GatewayConfiguration.MaxModelIdLength),
+            EffortLevel.Low, false, TestCredentials);
+
+        Assert.Equal(GatewayConfiguration.MaxNameLength, config.Name.Length);
+    }
+
+    [Fact]
+    public void Rehydrate_OverLongStoredValues_AreStillReadable()
+    {
+        var config = GatewayConfiguration.Rehydrate(
+            Guid.NewGuid(), new string('n', 1000), "provider", Priority.From(1), "model",
+            EffortLevel.High, false, TestCredentials, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow);
+
+        Assert.Equal(1000, config.Name.Length);
     }
 
     [Fact]
@@ -110,12 +147,63 @@ public sealed class GatewayConfigurationTests
     }
 
     [Fact]
-    public void UpdateModel_NullOrWhitespace_ThrowsArgumentException()
+    public void UpdateModel_NullOrWhitespace_ThrowsInvalidGatewayConfigurationException()
     {
         var config = CreateDefault();
 
-        Assert.Throws<ArgumentException>(() => config.UpdateModel(""));
-        Assert.Throws<ArgumentException>(() => config.UpdateModel("   "));
+        Assert.Throws<InvalidGatewayConfigurationException>(() => config.UpdateModel(""));
+        Assert.Throws<InvalidGatewayConfigurationException>(() => config.UpdateModel("   "));
+        Assert.Throws<InvalidGatewayConfigurationException>(() => config.UpdateModel(null!));
+    }
+
+    [Fact]
+    public void UpdateModel_TooLong_ThrowsAndKeepsModel()
+    {
+        var config = CreateDefault();
+
+        var ex = Assert.Throws<InvalidGatewayConfigurationException>(
+            () => config.UpdateModel(new string('m', GatewayConfiguration.MaxModelIdLength + 1)));
+
+        Assert.Contains("modelId", ex.Message);
+        Assert.Equal("gpt-4", config.ModelId);
+    }
+
+    [Fact]
+    public void Rename_ChangesNameAndTimestamp()
+    {
+        var config = CreateDefault();
+        var originalUpdated = config.UpdatedAt;
+
+        config.Rename("Renamed Gateway");
+
+        Assert.Equal("Renamed Gateway", config.Name);
+        Assert.True(config.UpdatedAt >= originalUpdated);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("   ")]
+    [InlineData(null)]
+    public void Rename_Blank_ThrowsAndKeepsName(string? name)
+    {
+        var config = CreateDefault();
+
+        var ex = Assert.Throws<InvalidGatewayConfigurationException>(() => config.Rename(name!));
+
+        Assert.Contains("name", ex.Message);
+        Assert.Equal("Test Gateway", config.Name);
+    }
+
+    [Fact]
+    public void Rename_AtMaxLength_Succeeds_AndOverMax_Throws()
+    {
+        var config = CreateDefault();
+        var atMax = new string('n', GatewayConfiguration.MaxNameLength);
+
+        config.Rename(atMax);
+
+        Assert.Equal(atMax, config.Name);
+        Assert.Throws<InvalidGatewayConfigurationException>(() => config.Rename(atMax + "n"));
     }
 
     [Fact]

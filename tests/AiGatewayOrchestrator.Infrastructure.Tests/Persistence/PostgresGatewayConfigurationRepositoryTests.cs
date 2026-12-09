@@ -83,6 +83,39 @@ public sealed class PostgresGatewayConfigurationRepositoryTests : IDisposable
     }
 
     [Fact]
+    public async Task GetAllOrderedByPriorityAsync_SamePriority_OrdersByCreatedAtThenId()
+    {
+        var baseTime = new DateTimeOffset(2026, 12, 1, 0, 0, 0, TimeSpan.Zero);
+        var newest = Rehydrate(Guid.Parse("00000000-0000-0000-0000-000000000001"), "newest", 2, baseTime.AddMinutes(2));
+        var tieHighId = Rehydrate(Guid.Parse("00000000-0000-0000-0000-0000000000ff"), "tie-high-id", 2, baseTime);
+        var tieLowId = Rehydrate(Guid.Parse("00000000-0000-0000-0000-000000000002"), "tie-low-id", 2, baseTime);
+        var firstPriority = Rehydrate(Guid.Parse("00000000-0000-0000-0000-000000000003"), "priority-1-wins", 1, baseTime.AddDays(1));
+
+        // Inserted in an order that differs from the expected one.
+        await _repository.AddAsync(newest);
+        await _repository.AddAsync(tieHighId);
+        await _repository.AddAsync(firstPriority);
+        await _repository.AddAsync(tieLowId);
+
+        var results = await _repository.GetAllOrderedByPriorityAsync();
+
+        Assert.Equal(["priority-1-wins", "tie-low-id", "tie-high-id", "newest"], results.Select(r => r.Name));
+    }
+
+    [Fact]
+    public async Task UpdateAsync_PersistsRename()
+    {
+        var configuration = CreateTestConfiguration("original", "api-key", 1);
+        await _repository.AddAsync(configuration);
+
+        configuration.Rename("renamed");
+        await _repository.UpdateAsync(configuration);
+
+        var updated = await _repository.GetByIdAsync(configuration.Id);
+        Assert.Equal("renamed", updated!.Name);
+    }
+
+    [Fact]
     public async Task UpdateAsync_ModifiesExistingConfiguration()
     {
         var configuration = CreateTestConfiguration("original", "api-key", 1);
@@ -146,6 +179,11 @@ public sealed class PostgresGatewayConfigurationRepositoryTests : IDisposable
         Assert.Equal("sk-test-123", retrieved!.Credentials["apiKey"]);
         Assert.Equal("us-east-1", retrieved.Credentials["region"]);
     }
+
+    private static GatewayConfiguration Rehydrate(Guid id, string name, int priority, DateTimeOffset createdAt) =>
+        GatewayConfiguration.Rehydrate(
+            id, name, "api-key", Priority.From(priority), "test-model", EffortLevel.Medium,
+            ultraMode: false, new Dictionary<string, string>(), createdAt, createdAt);
 
     private static GatewayConfiguration CreateTestConfiguration(string name, string providerType, int priority) =>
         GatewayConfiguration.Create(

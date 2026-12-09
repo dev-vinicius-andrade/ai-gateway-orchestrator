@@ -119,6 +119,41 @@ public sealed class ApiKeyGatewayProviderTests
     }
 
     [Theory]
+    [InlineData("")]
+    [InlineData("  \n ")]
+    public async Task SendPromptAsync_BlankContent_ThrowsSoTheEngineFailsOver(string content)
+    {
+        _handler.NextResponse = JsonBody(
+            $"{{\"model\":\"gpt-5\",\"choices\":[{{\"message\":{{\"role\":\"assistant\",\"content\":{System.Text.Json.JsonSerializer.Serialize(content)}}}}}]}}");
+
+        var exception = await Assert.ThrowsAsync<ProviderRequestException>(
+            () => _provider.SendPromptAsync(CreatePrompt(Credentials())));
+
+        Assert.Contains("empty content", exception.Message);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("  ")]
+    public async Task ListModelsAsync_WithoutCredentialsAndNoDefaultApiKey_ThrowsNotConfiguredWithoutHttpCall(string? apiKey)
+    {
+        var provider = new ApiKeyGatewayProvider(
+            new HttpClient(_handler),
+            Options.Create(new ApiKeyGatewayOptions { ApiKey = apiKey }));
+
+        var exception = await Assert.ThrowsAsync<ProviderRequestException>(
+            () => provider.ListModelsAsync(credentials: null));
+
+        Assert.Contains("model listing is not configured", exception.Message);
+        Assert.Null(_handler.Request);
+    }
+
+    [Fact]
+    public void ProviderType_IsApiKey() =>
+        Assert.Equal("api-key", _provider.ProviderType);
+
+    [Theory]
     [InlineData(HttpStatusCode.Unauthorized)]
     [InlineData(HttpStatusCode.TooManyRequests)]
     [InlineData(HttpStatusCode.InternalServerError)]

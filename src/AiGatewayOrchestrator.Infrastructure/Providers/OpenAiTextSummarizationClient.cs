@@ -1,6 +1,7 @@
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
+using AiGatewayOrchestrator.Application.Exceptions;
 using AiGatewayOrchestrator.Application.Interfaces;
 using AiGatewayOrchestrator.Infrastructure.Configuration;
 using Microsoft.Extensions.Logging;
@@ -13,8 +14,10 @@ namespace AiGatewayOrchestrator.Infrastructure.Providers;
 /// using the cheapest configured API-key gateway (Configuration: Summarization).
 /// Deviation: the current abstractions cannot resolve "the cheapest configured
 /// API-key gateway" at runtime, so the endpoint, key and model are injected as options.
-/// On any failure this class logs a warning and throws, letting the ContextSummarizer
-/// fall back to its heuristic (the documented contract chose throw over null).
+/// Unconfigured, it throws <see cref="SummarizationNotConfiguredException"/> without any
+/// request; on any other failure it throws. It never logs failures itself: the
+/// ContextSummarizer logs once and falls back to its heuristic (the documented contract
+/// chose throw over null).
 /// </summary>
 internal sealed class OpenAiTextSummarizationClient(
     HttpClient http,
@@ -28,31 +31,9 @@ internal sealed class OpenAiTextSummarizationClient(
         string failedProviderType,
         CancellationToken cancellationToken = default)
     {
-        try
-        {
-            return await SummarizeViaHttpAsync(conversationTranscript, failedProviderType, cancellationToken);
-        }
-        catch (OperationCanceledException)
-        {
-            throw;
-        }
-        catch (Exception ex)
-        {
-            logger.LogWarning(
-                ex,
-                "Text summarization request failed for provider {FailedProviderType}",
-                failedProviderType);
-            throw;
-        }
-    }
-
-    private async Task<string> SummarizeViaHttpAsync(
-        string conversationTranscript,
-        string failedProviderType,
-        CancellationToken cancellationToken)
-    {
         var settings = RequireSettings();
-        var request = BuildRequest(settings, conversationTranscript, failedProviderType);
+        using var request = BuildRequest(settings, conversationTranscript, failedProviderType);
+        logger.LogDebug("Requesting an AI summary after provider {FailedProviderType} failed", failedProviderType);
 
         try
         {
@@ -74,7 +55,7 @@ internal sealed class OpenAiTextSummarizationClient(
         var settings = options.Value.Resolve();
 
         if (settings is null)
-            throw new InvalidOperationException(
+            throw new SummarizationNotConfiguredException(
                 "Summarization is not configured; set Summarization:BaseUrl, Summarization:ApiKey and Summarization:Model");
 
         return settings;

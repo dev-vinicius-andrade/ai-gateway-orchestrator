@@ -17,6 +17,23 @@ public sealed class GatewayConfigurationApplicationServiceTests
 
     private GatewayConfigurationApplicationService CreateSut() => new(_repository, _providers);
 
+    private IGatewayProvider AddProvider(string providerType)
+    {
+        var provider = Substitute.For<IGatewayProvider>();
+        provider.ProviderType.Returns(providerType);
+        provider.CanHandle(providerType).Returns(true);
+        _providers.Add(provider);
+        return provider;
+    }
+
+    private static CreateGatewayConfigurationRequest ValidCreateRequest(string providerType = "openai") => new()
+    {
+        Name = "my-config",
+        ProviderType = providerType,
+        Priority = 1,
+        ModelId = "gpt-4",
+    };
+
     private static GatewayConfiguration CreateEntity(
         Guid? id = null,
         string name = "test-config",
@@ -36,6 +53,7 @@ public sealed class GatewayConfigurationApplicationServiceTests
     [Fact]
     public async Task CreateAsync_MapsToEntityAndReturnsResponse()
     {
+        AddProvider("openai");
         var request = new CreateGatewayConfigurationRequest
         {
             Name = "my-config",
@@ -226,6 +244,7 @@ public sealed class GatewayConfigurationApplicationServiceTests
     [Fact]
     public async Task CreateAsync_ForwardsCancellationToken()
     {
+        AddProvider("openai");
         using var cts = new CancellationTokenSource();
         var token = cts.Token;
         var request = new CreateGatewayConfigurationRequest
@@ -241,5 +260,66 @@ public sealed class GatewayConfigurationApplicationServiceTests
         await CreateSut().CreateAsync(request, token);
 
         await _repository.Received(1).AddAsync(Arg.Any<GatewayConfiguration>(), token);
+    }
+
+    [Fact]
+    public async Task CreateAsync_UnsupportedProviderType_ThrowsListingSupportedTypes_AndDoesNotSave()
+    {
+        AddProvider("api-key");
+        AddProvider("anthropic-subscription");
+
+        var ex = await Assert.ThrowsAsync<NoGatewayProviderFoundException>(
+            () => CreateSut().CreateAsync(ValidCreateRequest(providerType: "typo-provider")));
+
+        Assert.Contains("'typo-provider'", ex.Message);
+        Assert.Contains("anthropic-subscription, api-key", ex.Message);
+        await _repository.DidNotReceiveWithAnyArgs().AddAsync(default!, default);
+    }
+
+    [Fact]
+    public async Task CreateAsync_BlankName_ThrowsInvalidGatewayConfiguration_AndDoesNotSave()
+    {
+        AddProvider("openai");
+        var request = ValidCreateRequest();
+        request.Name = "   ";
+
+        await Assert.ThrowsAsync<InvalidGatewayConfigurationException>(() => CreateSut().CreateAsync(request));
+        await _repository.DidNotReceiveWithAnyArgs().AddAsync(default!, default);
+    }
+
+    [Fact]
+    public async Task UpdateAsync_UnsupportedStoredProviderType_StillUpdates()
+    {
+        var entity = CreateEntity(providerType: "legacy-type");
+        _repository.GetByIdAsync(entity.Id, Arg.Any<CancellationToken>()).Returns(entity);
+
+        var result = await CreateSut().UpdateAsync(entity.Id, new UpdateGatewayConfigurationRequest { ModelId = "m2" });
+
+        Assert.Equal("m2", result.ModelId);
+        Assert.Equal("legacy-type", result.ProviderType);
+    }
+
+    [Fact]
+    public async Task UpdateAsync_Name_RenamesConfiguration()
+    {
+        var entity = CreateEntity(name: "old-name");
+        _repository.GetByIdAsync(entity.Id, Arg.Any<CancellationToken>()).Returns(entity);
+
+        var result = await CreateSut().UpdateAsync(entity.Id, new UpdateGatewayConfigurationRequest { Name = "new-name" });
+
+        Assert.Equal("new-name", result.Name);
+        await _repository.Received(1).UpdateAsync(Arg.Is<GatewayConfiguration>(c => c.Name == "new-name"), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task UpdateAsync_BlankName_ThrowsAndDoesNotSave()
+    {
+        var entity = CreateEntity(name: "old-name");
+        _repository.GetByIdAsync(entity.Id, Arg.Any<CancellationToken>()).Returns(entity);
+
+        await Assert.ThrowsAsync<InvalidGatewayConfigurationException>(
+            () => CreateSut().UpdateAsync(entity.Id, new UpdateGatewayConfigurationRequest { Name = "  " }));
+
+        await _repository.DidNotReceiveWithAnyArgs().UpdateAsync(default!, default);
     }
 }

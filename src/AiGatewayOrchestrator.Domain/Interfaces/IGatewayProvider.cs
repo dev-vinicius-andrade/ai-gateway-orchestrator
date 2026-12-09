@@ -4,6 +4,10 @@ namespace AiGatewayOrchestrator.Domain.Interfaces;
 
 public interface IGatewayProvider
 {
+    /// <summary>The provider type this adapter serves, as gateway configurations name it
+    /// (e.g. "api-key"); listed to callers when a configuration names an unsupported type.</summary>
+    string ProviderType { get; }
+
     bool CanHandle(string providerType);
     Task<GatewayResponse> SendPromptAsync(GatewayPrompt prompt, CancellationToken cancellationToken = default);
 

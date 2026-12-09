@@ -33,8 +33,10 @@ internal sealed class AnthropicSubscriptionProvider(HttpClient http) : IGatewayP
         ToModelInfo("claude-haiku-5-5", "Claude Haiku 5.5"),
     ];
 
+    public string ProviderType => "anthropic-subscription";
+
     public bool CanHandle(string providerType) =>
-        string.Equals(providerType, "anthropic-subscription", StringComparison.OrdinalIgnoreCase);
+        string.Equals(providerType, ProviderType, StringComparison.OrdinalIgnoreCase);
 
     public async Task<GatewayResponse> SendPromptAsync(GatewayPrompt prompt, CancellationToken cancellationToken = default)
     {
@@ -125,8 +127,17 @@ internal sealed class AnthropicSubscriptionProvider(HttpClient http) : IGatewayP
     private static AnthropicEffortConfig BuildEffortConfig(EffortLevel effortLevel) =>
         new(effortLevel.Value);
 
-    private static string? ExtractSystemPrompt(IReadOnlyList<ChatMessage> messages) =>
-        messages.FirstOrDefault(m => string.Equals(m.Role, "system", StringComparison.OrdinalIgnoreCase))?.Content;
+    // Anthropic takes one system field: every system message (the caller's own prompt plus
+    // any failover notice) is kept, in order, separated by a blank line.
+    private static string? ExtractSystemPrompt(IReadOnlyList<ChatMessage> messages)
+    {
+        var systemContents = messages
+            .Where(m => string.Equals(m.Role, "system", StringComparison.OrdinalIgnoreCase))
+            .Select(m => m.Content)
+            .ToList();
+
+        return systemContents.Count == 0 ? null : string.Join("\n\n", systemContents);
+    }
 
     private static void EnsureSuccess(HttpResponseMessage response)
     {
@@ -140,6 +151,10 @@ internal sealed class AnthropicSubscriptionProvider(HttpClient http) : IGatewayP
     {
         var content = payload?.Content?.FirstOrDefault(c => c.Type == "text")?.Text
             ?? throw new ProviderRequestException($"{GatewayName} returned no text content");
+
+        // A blank reply is a failure so the routing engine fails over to the next gateway.
+        if (string.IsNullOrWhiteSpace(content))
+            throw new ProviderRequestException($"{GatewayName} returned empty content");
 
         return new GatewayResponse(content, payload.Model ?? modelId, payload.Usage?.OutputTokens ?? 0);
     }

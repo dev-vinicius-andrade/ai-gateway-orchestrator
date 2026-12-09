@@ -31,6 +31,9 @@ app.WarnWhenApiKeyAuthenticationDisabled();
 await app.ApplyDatabaseMigrationsIfEnabledAsync();
 
 app.UseExceptionHandler();
+// Body-less error responses (unmatched route, 405, ...) get a ProblemDetails body; responses
+// that already carry one (e.g. the 401 challenge) are left untouched.
+app.UseStatusCodePages();
 app.UseAuthentication();
 app.UseAuthorization();
 

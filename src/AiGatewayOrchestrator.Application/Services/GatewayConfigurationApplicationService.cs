@@ -16,6 +16,7 @@ public sealed class GatewayConfigurationApplicationService(
         CancellationToken cancellationToken = default)
     {
         var configuration = MapToEntity(request);
+        EnsureProviderSupported(configuration.ProviderType);
         var saved = await repository.AddAsync(configuration, cancellationToken);
         return (GatewayConfigurationResponse)saved;
     }
@@ -83,6 +84,9 @@ public sealed class GatewayConfigurationApplicationService(
 
     private static void ApplyUpdates(GatewayConfiguration configuration, UpdateGatewayConfigurationRequest request)
     {
+        if (request.Name is not null)
+            configuration.Rename(request.Name);
+
         if (request.Priority.HasValue)
             configuration.UpdatePriority(Priority.From(request.Priority.Value));
 
@@ -97,6 +101,22 @@ public sealed class GatewayConfigurationApplicationService(
 
         if (request.Credentials is not null)
             configuration.UpdateCredentials(request.Credentials);
+    }
+
+    // Only new configurations are checked: stored rows with a type no provider handles stay
+    // readable and are reported as "no provider" by routing and status.
+    private void EnsureProviderSupported(string providerType)
+    {
+        if (providers.Any(p => p.CanHandle(providerType)))
+            return;
+
+        var supportedTypes = providers
+            .Select(p => p.ProviderType)
+            .Where(type => !string.IsNullOrWhiteSpace(type))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .Order(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        throw new NoGatewayProviderFoundException(providerType, supportedTypes);
     }
 
     private IGatewayProvider ResolveProviderOrThrow(string providerType) =>

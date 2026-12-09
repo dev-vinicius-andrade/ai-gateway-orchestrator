@@ -26,8 +26,10 @@ internal sealed class ApiKeyGatewayProvider(
 
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
+    public string ProviderType => "api-key";
+
     public bool CanHandle(string providerType) =>
-        string.Equals(providerType, "api-key", StringComparison.OrdinalIgnoreCase);
+        string.Equals(providerType, ProviderType, StringComparison.OrdinalIgnoreCase);
 
     public async Task<GatewayResponse> SendPromptAsync(GatewayPrompt prompt, CancellationToken cancellationToken = default)
     {
@@ -72,12 +74,15 @@ internal sealed class ApiKeyGatewayProvider(
     }
 
     // Credential-less listing keeps the historical behaviour: the globally configured
-    // ApiKeyGateway options (BaseUrl / ApiKey).
+    // ApiKeyGateway options (BaseUrl / ApiKey). Missing settings are a gateway failure (502),
+    // not a server fault.
     private GatewayEndpoint DefaultEndpoint()
     {
         var settings = options.Value;
-        ArgumentException.ThrowIfNullOrWhiteSpace(settings.BaseUrl);
-        ArgumentException.ThrowIfNullOrWhiteSpace(settings.ApiKey);
+
+        if (string.IsNullOrWhiteSpace(settings.BaseUrl) || string.IsNullOrWhiteSpace(settings.ApiKey))
+            throw new ProviderRequestException($"{GatewayName} model listing is not configured");
+
         return new GatewayEndpoint(settings.BaseUrl, settings.ApiKey);
     }
 
@@ -147,6 +152,10 @@ internal sealed class ApiKeyGatewayProvider(
     {
         var content = payload?.Choices?.FirstOrDefault()?.Message?.Content
             ?? throw new ProviderRequestException("API key gateway returned no completion content");
+
+        // A blank reply is a failure so the routing engine fails over to the next gateway.
+        if (string.IsNullOrWhiteSpace(content))
+            throw new ProviderRequestException($"{GatewayName} returned empty content");
 
         return new GatewayResponse(content, payload.Model ?? modelId, payload.Usage?.CompletionTokens ?? 0);
     }
