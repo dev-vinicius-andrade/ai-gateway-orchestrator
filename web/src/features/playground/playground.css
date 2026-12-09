@@ -1,0 +1,68 @@
+/* Playground page styles; tokens only, flat surfaces with border elevation. */
+
+.playground {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+}
+
+.playground__heading {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+/* Mirrors .gateway-form so both forms share one shape. */
+.playground-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+  max-width: 720px;
+}
+
+.playground-form__actions {
+  display: flex;
+  gap: var(--space-3);
+}
+
+.playground-form .button:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.playground-result {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.playground-result__content {
+  margin: 0;
+  padding: var(--space-4);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  color: var(--text-primary);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.playground-result__meta {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.playground-failure {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-3);
+}
+
+.playground-failure .error-state {
+  align-self: stretch;
+}

@@ -7,6 +7,7 @@ import { GatewayEditPage } from "./pages/GatewayEditPage";
 import { GatewayListPage } from "./pages/GatewayListPage";
 import { GatewayNewPage } from "./pages/GatewayNewPage";
 import { HistoryPage } from "./pages/HistoryPage";
+import { PlaygroundPage } from "./pages/PlaygroundPage";
 
 export function App() {
   return (
@@ -19,6 +20,7 @@ export function App() {
           </NavLink>
           <NavLink to="/gateways">{content.navGateways}</NavLink>
           <NavLink to="/history">{content.navHistory}</NavLink>
+          <NavLink to="/playground">{content.navPlayground}</NavLink>
         </nav>
       </header>
       <main className="app-main">
@@ -29,6 +31,7 @@ export function App() {
             <Route path="/gateways/new" element={<GatewayNewPage />} />
             <Route path="/gateways/:id/edit" element={<GatewayEditPage />} />
             <Route path="/history" element={<HistoryPage />} />
+            <Route path="/playground" element={<PlaygroundPage />} />
           </Routes>
         </ErrorBoundary>
       </main>

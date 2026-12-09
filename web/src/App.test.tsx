@@ -21,9 +21,10 @@ describe("App", () => {
     expect(screen.getByRole("link", { name: "Dashboard" })).toHaveAttribute("href", "/");
     expect(screen.getByRole("link", { name: "Gateways" })).toHaveAttribute("href", "/gateways");
     expect(screen.getByRole("link", { name: "History" })).toHaveAttribute("href", "/history");
+    expect(screen.getByRole("link", { name: "Playground" })).toHaveAttribute("href", "/playground");
   });
 
-  it.each(["/", "/gateways", "/gateways/new", "/gateways/gw-1/edit", "/history"])(
+  it.each(["/", "/gateways", "/gateways/new", "/gateways/gw-1/edit", "/history", "/playground"])(
     "routes %s to a rendered page",
     (path) => {
       renderApp(path);

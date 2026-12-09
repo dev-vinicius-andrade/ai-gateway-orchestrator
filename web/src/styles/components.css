@@ -26,7 +26,8 @@
 
 .field input[type="text"],
 .field input[type="password"],
-.field select {
+.field select,
+.field textarea {
   background: var(--surface-raised);
   border: 1px solid var(--border);
   border-radius: var(--radius-card);
@@ -35,8 +36,13 @@
   font: inherit;
 }
 
+.field textarea {
+  resize: vertical;
+}
+
 .field input:focus-visible,
-.field select:focus-visible {
+.field select:focus-visible,
+.field textarea:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 1px;
 }

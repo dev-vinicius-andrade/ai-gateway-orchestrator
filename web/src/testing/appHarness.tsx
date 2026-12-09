@@ -3,7 +3,12 @@ import { MemoryRouter } from "react-router-dom";
 import { vi } from "vitest";
 
 import { App } from "../App";
-import type { GatewayConfiguration, ModelInfo, RoutingHistoryEntry } from "../api/types";
+import type {
+  GatewayConfiguration,
+  ModelInfo,
+  PromptResponse,
+  RoutingHistoryEntry,
+} from "../api/types";
 
 export interface FetchLogEntry {
   method: string;
@@ -26,7 +31,20 @@ export interface StubOptions {
   rejectPost?: boolean;
   /** Entries returned by GET /api/routing-history. */
   routingHistory?: RoutingHistoryEntry[];
+  /** 200 body of POST /api/prompts. */
+  promptResponse?: PromptResponse;
+  /** Error status of POST /api/prompts, answered with promptProblem. */
+  promptStatus?: number;
+  promptProblem?: unknown;
+  /** When true, POST /api/prompts rejects with a network-level TypeError. */
+  rejectPrompt?: boolean;
 }
+
+const DEFAULT_PROMPT_RESPONSE: PromptResponse = {
+  content: "pong",
+  modelUsed: "claude-fable-5-2",
+  tokensUsed: 12,
+};
 
 export function jsonResponse(status: number, body: unknown): Response {
   return new Response(JSON.stringify(body), {
@@ -120,6 +138,14 @@ export function installFetchStub(options: StubOptions = {}) {
         store.delete(id);
         return new Response(null, { status: 204 });
       }
+    }
+
+    if (url === "/api/prompts" && method === "POST") {
+      if (options.rejectPrompt) throw new TypeError("Failed to fetch");
+      if (options.promptStatus !== undefined) {
+        return jsonResponse(options.promptStatus, options.promptProblem ?? {});
+      }
+      return jsonResponse(200, options.promptResponse ?? DEFAULT_PROMPT_RESPONSE);
     }
 
     if (url.startsWith("/api/routing-history") && method === "GET") {
