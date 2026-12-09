@@ -6,6 +6,7 @@ export const content = {
   navLabel: "Primary",
   navDashboard: "Dashboard",
   navGateways: "Gateways",
+  navHistory: "History",
   placeholderNotice: "Page coming in the next wave of work packages.",
   spinnerDefaultLabel: "Loading",
   retryLabel: "Retry",

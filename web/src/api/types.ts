@@ -30,6 +30,33 @@ export interface GatewayRoutingStatus {
   checkedAt: string | null;
 }
 
+export type RoutingOutcome = "succeeded" | "failed";
+
+export interface RoutingAttempt {
+  /** 1-based position in the order the gateways were tried. */
+  order: number;
+  gatewayId: string;
+  gatewayName: string;
+  providerType: string;
+  succeeded: boolean;
+  failureMessage: string | null;
+}
+
+export interface RoutingHistoryEntry {
+  id: string;
+  /** ISO 8601 UTC. */
+  occurredAt: string;
+  outcome: RoutingOutcome;
+  /** Null when the outcome is "failed". */
+  servedByGatewayId: string | null;
+  servedByGatewayName: string | null;
+  modelUsed: string | null;
+  tokensUsed: number | null;
+  durationMs: number;
+  /** In the order tried. */
+  attempts: RoutingAttempt[];
+}
+
 export interface CreateGatewayConfigurationRequest {
   name: string;
   providerType: ProviderType;

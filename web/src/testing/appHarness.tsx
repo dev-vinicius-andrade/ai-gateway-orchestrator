@@ -3,7 +3,7 @@ import { MemoryRouter } from "react-router-dom";
 import { vi } from "vitest";
 
 import { App } from "../App";
-import type { GatewayConfiguration, ModelInfo } from "../api/types";
+import type { GatewayConfiguration, ModelInfo, RoutingHistoryEntry } from "../api/types";
 
 export interface FetchLogEntry {
   method: string;
@@ -24,6 +24,8 @@ export interface StubOptions {
   putProblem?: unknown;
   /** When true, POST rejects with a network-level TypeError (fetch failed). */
   rejectPost?: boolean;
+  /** Entries returned by GET /api/routing-history. */
+  routingHistory?: RoutingHistoryEntry[];
 }
 
 export function jsonResponse(status: number, body: unknown): Response {
@@ -118,6 +120,10 @@ export function installFetchStub(options: StubOptions = {}) {
         store.delete(id);
         return new Response(null, { status: 204 });
       }
+    }
+
+    if (url.startsWith("/api/routing-history") && method === "GET") {
+      return jsonResponse(200, options.routingHistory ?? []);
     }
 
     if (url.startsWith("/api/models/")) {

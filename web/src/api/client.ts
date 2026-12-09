@@ -5,6 +5,7 @@ import type {
   ModelInfo,
   ProblemDetails,
   ProviderType,
+  RoutingHistoryEntry,
   UpdateGatewayConfigurationRequest,
 } from "./types";
 
@@ -43,6 +44,37 @@ function isGatewayLike(value: unknown): boolean {
     typeof candidate.id === "string" &&
     typeof candidate.name === "string" &&
     typeof candidate.priority === "number"
+  );
+}
+
+function isStringOrNull(value: unknown): boolean {
+  return value === null || typeof value === "string";
+}
+
+function isRoutingAttemptLike(value: unknown): boolean {
+  if (value === null || typeof value !== "object") return false;
+  const candidate = value as Record<string, unknown>;
+  return (
+    typeof candidate.order === "number" &&
+    typeof candidate.gatewayName === "string" &&
+    typeof candidate.providerType === "string" &&
+    typeof candidate.succeeded === "boolean" &&
+    isStringOrNull(candidate.failureMessage)
+  );
+}
+
+function isRoutingHistoryEntryLike(value: unknown): boolean {
+  if (value === null || typeof value !== "object") return false;
+  const candidate = value as Record<string, unknown>;
+  return (
+    typeof candidate.id === "string" &&
+    typeof candidate.occurredAt === "string" &&
+    (candidate.outcome === "succeeded" || candidate.outcome === "failed") &&
+    isStringOrNull(candidate.servedByGatewayName) &&
+    isStringOrNull(candidate.modelUsed) &&
+    typeof candidate.durationMs === "number" &&
+    Array.isArray(candidate.attempts) &&
+    candidate.attempts.every(isRoutingAttemptLike)
   );
 }
 
@@ -147,6 +179,20 @@ export class HttpApiClient {
     return request(
       `${BASE}/gateway-configurations/${encodeURIComponent(id)}/status`,
     );
+  }
+
+  async listRoutingHistory(limit = 50): Promise<RoutingHistoryEntry[]> {
+    const { status, body } = await requestRaw(
+      `${BASE}/routing-history?limit=${encodeURIComponent(String(limit))}`,
+    );
+    if (!Array.isArray(body) || !body.every(isRoutingHistoryEntryLike)) {
+      throw malformedResponse(
+        status,
+        "GET /api/routing-history",
+        "a list of routing history entries",
+      );
+    }
+    return body as RoutingHistoryEntry[];
   }
 }
 

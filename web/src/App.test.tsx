@@ -20,9 +20,10 @@ describe("App", () => {
     expect(screen.getByRole("navigation", { name: "Primary" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Dashboard" })).toHaveAttribute("href", "/");
     expect(screen.getByRole("link", { name: "Gateways" })).toHaveAttribute("href", "/gateways");
+    expect(screen.getByRole("link", { name: "History" })).toHaveAttribute("href", "/history");
   });
 
-  it.each(["/", "/gateways", "/gateways/new", "/gateways/gw-1/edit"])(
+  it.each(["/", "/gateways", "/gateways/new", "/gateways/gw-1/edit", "/history"])(
     "routes %s to a rendered page",
     (path) => {
       renderApp(path);

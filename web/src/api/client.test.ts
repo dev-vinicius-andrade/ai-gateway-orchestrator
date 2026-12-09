@@ -208,6 +208,56 @@ describe("HttpApiClient", () => {
     expect((error as ApiError).message).toContain("list of gateway configurations");
   });
 
+  it("lists routing history with the default limit", async () => {
+    const entry = {
+      id: "h-1",
+      occurredAt: "2026-06-01T12:00:00Z",
+      outcome: "succeeded",
+      servedByGatewayId: "gw-1",
+      servedByGatewayName: "Primary",
+      modelUsed: "claude-fable-5-2",
+      tokensUsed: 120,
+      durationMs: 840,
+      attempts: [
+        {
+          order: 1,
+          gatewayId: "gw-1",
+          gatewayName: "Primary",
+          providerType: "anthropic-subscription",
+          succeeded: true,
+          failureMessage: null,
+        },
+      ],
+    };
+    const fetchMock = vi.fn().mockResolvedValue(jsonResponse([entry]));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(client.listRoutingHistory()).resolves.toEqual([entry]);
+    expect(fetchMock).toHaveBeenCalledWith("/api/routing-history?limit=50", expect.anything());
+  });
+
+  it("rejects routing history entries with malformed attempts", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      jsonResponse([
+        {
+          id: "h-1",
+          occurredAt: "2026-06-01T12:00:00Z",
+          outcome: "failed",
+          servedByGatewayName: null,
+          modelUsed: null,
+          durationMs: 10,
+          attempts: [{ order: 1 }],
+        },
+      ]),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    const error = await client.listRoutingHistory().catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(ApiError);
+    expect((error as ApiError).problem.title).toBe("Malformed response");
+    expect((error as ApiError).message).toContain("GET /api/routing-history");
+  });
+
   it("rejects a non-object single gateway payload", async () => {
     const fetchMock = vi.fn().mockResolvedValue(jsonResponse("not-a-gateway"));
     vi.stubGlobal("fetch", fetchMock);
