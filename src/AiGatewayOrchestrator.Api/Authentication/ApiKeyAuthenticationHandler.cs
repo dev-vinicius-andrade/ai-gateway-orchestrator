@@ -48,12 +48,15 @@ internal sealed class ApiKeyAuthenticationHandler(
     }
 
     /// <summary>
-    /// Fixed-time comparison of the UTF-8 bytes. Only a length mismatch returns early;
-    /// the content is never compared with an early exit.
+    /// Compares SHA-256 digests of both keys with a fixed-time comparison: the digests always
+    /// have the same length, so neither the content nor the length of the expected key leaks
+    /// through an early exit.
     /// </summary>
     internal static bool KeysMatch(string? provided, string expected) =>
         provided is not null
-        && CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(provided), Encoding.UTF8.GetBytes(expected));
+        && CryptographicOperations.FixedTimeEquals(Digest(provided), Digest(expected));
+
+    private static byte[] Digest(string key) => SHA256.HashData(Encoding.UTF8.GetBytes(key));
 
     private AuthenticationTicket CreateTicket()
     {

@@ -51,7 +51,17 @@ public sealed class GatewayConfigurationApplicationService(
         CancellationToken cancellationToken = default)
     {
         var provider = ResolveProviderOrThrow(providerType);
-        var models = await provider.ListModelsAsync(cancellationToken);
+        var models = await provider.ListModelsAsync(credentials: null, cancellationToken);
+        return models.Select(m => (ModelInfoResponse)m).ToList();
+    }
+
+    public async Task<IReadOnlyList<ModelInfoResponse>> ListGatewayModelsAsync(
+        Guid id,
+        CancellationToken cancellationToken = default)
+    {
+        var configuration = await FetchOrThrowAsync(id, cancellationToken);
+        var provider = ResolveProviderOrThrow(configuration.ProviderType);
+        var models = await provider.ListModelsAsync(configuration.Credentials, cancellationToken);
         return models.Select(m => (ModelInfoResponse)m).ToList();
     }
 

@@ -13,8 +13,8 @@ namespace AiGatewayOrchestrator.Infrastructure.Providers;
 /// <summary>
 /// Sends prompts to any OpenAI-compatible gateway (chat/completions) with an API key.
 /// Credentials travel per-request on the HttpRequestMessage; the shared HttpClient never
-/// holds them. The configured BaseUrl is used only for ListModelsAsync, which carries no
-/// per-configuration credentials (deviation noted in the task report).
+/// holds them. ListModelsAsync asks the configuration's own baseUrl / apiKey when credentials
+/// are given and falls back to the globally configured ApiKeyGateway options otherwise.
 /// </summary>
 internal sealed class ApiKeyGatewayProvider(
     HttpClient http,
@@ -22,6 +22,7 @@ internal sealed class ApiKeyGatewayProvider(
 {
     private const string ApiKeyKey = "apiKey";
     private const string BaseUrlKey = "baseUrl";
+    private const string GatewayName = "API key gateway";
 
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
@@ -30,44 +31,68 @@ internal sealed class ApiKeyGatewayProvider(
 
     public async Task<GatewayResponse> SendPromptAsync(GatewayPrompt prompt, CancellationToken cancellationToken = default)
     {
-        var baseUrl = ResolveBaseUrl(prompt.Credentials);
-        var apiKey = ResolveApiKey(prompt.Credentials);
-        var request = BuildRequest($"{baseUrl.TrimEnd('/')}/v1/chat/completions", apiKey, prompt);
+        var endpoint = ResolveEndpoint(prompt.Credentials);
+        using var request = BuildRequest(endpoint.Url("v1/chat/completions"), endpoint.ApiKey, prompt);
+        var payload = await SendAsync<ChatCompletionsResponse>(request, cancellationToken);
+        return ToGatewayResponse(payload, prompt.ModelId);
+    }
 
+    public async Task<IReadOnlyList<ModelInfo>> ListModelsAsync(
+        IReadOnlyDictionary<string, string>? credentials,
+        CancellationToken cancellationToken = default)
+    {
+        var endpoint = credentials is null ? DefaultEndpoint() : ResolveEndpoint(credentials);
+        using var request = BuildModelsRequest(endpoint.Url("v1/models"), endpoint.ApiKey);
+        var payload = await SendAsync<ModelsResponse>(request, cancellationToken);
+        return ToModelInfos(payload);
+    }
+
+    private async Task<T?> SendAsync<T>(HttpRequestMessage request, CancellationToken cancellationToken)
+    {
         try
         {
             using var response = await http.SendAsync(request, cancellationToken);
             EnsureSuccess(response);
 
             await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
-            var payload = await JsonSerializer.DeserializeAsync<ChatCompletionsResponse>(stream, JsonOptions, cancellationToken);
-            return ToGatewayResponse(payload, prompt.ModelId);
+            return await JsonSerializer.DeserializeAsync<T>(stream, JsonOptions, cancellationToken);
         }
         catch (TaskCanceledException ex) when (!cancellationToken.IsCancellationRequested)
         {
-            throw new ProviderRequestException("API key gateway request timed out", ex);
+            throw ProviderRequestException.TimedOut(GatewayName, ex);
+        }
+        catch (HttpRequestException ex)
+        {
+            throw ProviderRequestException.Unreachable(GatewayName, ex);
+        }
+        catch (JsonException ex)
+        {
+            throw new ProviderRequestException($"{GatewayName} returned an unreadable payload", ex);
         }
     }
 
-    public async Task<IReadOnlyList<ModelInfo>> ListModelsAsync(CancellationToken cancellationToken = default)
+    // Credential-less listing keeps the historical behaviour: the globally configured
+    // ApiKeyGateway options (BaseUrl / ApiKey).
+    private GatewayEndpoint DefaultEndpoint()
     {
         var settings = options.Value;
         ArgumentException.ThrowIfNullOrWhiteSpace(settings.BaseUrl);
         ArgumentException.ThrowIfNullOrWhiteSpace(settings.ApiKey);
-        var request = BuildModelsRequest($"{settings.BaseUrl.TrimEnd('/')}/v1/models", settings.ApiKey);
-
-        using var response = await http.SendAsync(request, cancellationToken);
-        EnsureSuccess(response);
-
-        await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
-        var payload = await JsonSerializer.DeserializeAsync<ModelsResponse>(stream, JsonOptions, cancellationToken);
-        return ToModelInfos(payload);
+        return new GatewayEndpoint(settings.BaseUrl, settings.ApiKey);
     }
+
+    private static GatewayEndpoint ResolveEndpoint(IReadOnlyDictionary<string, string>? credentials) =>
+        new(ResolveBaseUrl(credentials), ResolveApiKey(credentials));
 
     private static string ResolveBaseUrl(IReadOnlyDictionary<string, string>? credentials) =>
         credentials?.TryGetValue(BaseUrlKey, out var baseUrl) is true && !string.IsNullOrWhiteSpace(baseUrl)
-            ? baseUrl
+            ? EnsureAbsoluteUrl(baseUrl)
             : throw new ProviderRequestException($"Missing '{BaseUrlKey}' credential for the API key gateway");
+
+    private static string EnsureAbsoluteUrl(string baseUrl) =>
+        Uri.TryCreate(baseUrl, UriKind.Absolute, out var uri) && (uri.Scheme == Uri.UriSchemeHttps || uri.Scheme == Uri.UriSchemeHttp)
+            ? baseUrl
+            : throw new ProviderRequestException($"The '{BaseUrlKey}' credential of the API key gateway is not an absolute http(s) URL");
 
     private static string ResolveApiKey(IReadOnlyDictionary<string, string>? credentials) =>
         credentials?.TryGetValue(ApiKeyKey, out var apiKey) is true && !string.IsNullOrWhiteSpace(apiKey)
@@ -115,8 +140,7 @@ internal sealed class ApiKeyGatewayProvider(
         if (response.IsSuccessStatusCode)
             return;
 
-        throw new ProviderRequestException(
-            $"API key gateway returned {(int)response.StatusCode} ({response.StatusCode})");
+        throw ProviderRequestException.FromStatus(GatewayName, response.StatusCode);
     }
 
     private static GatewayResponse ToGatewayResponse(ChatCompletionsResponse? payload, string modelId)
@@ -153,4 +177,9 @@ internal sealed class ApiKeyGatewayProvider(
     private sealed record ModelsResponse(IReadOnlyList<ModelsListItem>? Data);
 
     private sealed record ModelsListItem(string Id);
+
+    private sealed record GatewayEndpoint(string BaseUrl, string ApiKey)
+    {
+        public string Url(string relativePath) => $"{BaseUrl.TrimEnd('/')}/{relativePath}";
+    }
 }

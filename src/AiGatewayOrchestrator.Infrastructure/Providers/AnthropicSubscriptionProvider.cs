@@ -10,13 +10,16 @@ namespace AiGatewayOrchestrator.Infrastructure.Providers;
 
 /// <summary>
 /// Sends prompts to Anthropic through the OAuth flow (Bearer token from the Claude OAuth
-/// exchange), one HttpRequestMessage per prompt so per-configuration credentials never
-/// touch the shared HttpClient.
+/// exchange), one HttpRequestMessage per call so per-configuration credentials never
+/// touch the shared HttpClient. Model listing with credentials asks GET /v1/models with the
+/// same auth headers as prompts; without credentials it returns the static known catalog.
 /// </summary>
 internal sealed class AnthropicSubscriptionProvider(HttpClient http) : IGatewayProvider
 {
+    private const string GatewayName = "Anthropic gateway";
     private const string OAuthTokenKey = "oauthAccessToken";
     private const string MessagesUrl = "https://api.anthropic.com/v1/messages";
+    private const string ModelsUrl = "https://api.anthropic.com/v1/models?limit=100";
     private const string AnthropicVersion = "2023-06-01";
     private const int DefaultMaxTokens = 8192;
 
@@ -24,9 +27,10 @@ internal sealed class AnthropicSubscriptionProvider(HttpClient http) : IGatewayP
 
     private static readonly IReadOnlyList<ModelInfo> KnownModels =
     [
-        new ModelInfo("claude-sonnet-4-5", "Claude Sonnet 4.5", SupportsUltraMode: false),
-        new ModelInfo("claude-opus-4-5", "Claude Opus 4.5", SupportsUltraMode: true),
-        new ModelInfo("claude-haiku-4-5", "Claude Haiku 4.5", SupportsUltraMode: false),
+        ToModelInfo("claude-fable-5-2", "Claude Fable 5.2"),
+        ToModelInfo("claude-opus-5-5", "Claude Opus 5.5"),
+        ToModelInfo("claude-sonnet-5-5", "Claude Sonnet 5.5"),
+        ToModelInfo("claude-haiku-5-5", "Claude Haiku 5.5"),
     ];
 
     public bool CanHandle(string providerType) =>
@@ -34,38 +38,69 @@ internal sealed class AnthropicSubscriptionProvider(HttpClient http) : IGatewayP
 
     public async Task<GatewayResponse> SendPromptAsync(GatewayPrompt prompt, CancellationToken cancellationToken = default)
     {
-        var request = BuildRequest(prompt);
+        using var request = BuildMessagesRequest(prompt);
+        var payload = await SendAsync<AnthropicMessagesResponse>(request, cancellationToken);
+        return ToGatewayResponse(payload, prompt.ModelId);
+    }
 
+    public async Task<IReadOnlyList<ModelInfo>> ListModelsAsync(
+        IReadOnlyDictionary<string, string>? credentials,
+        CancellationToken cancellationToken = default)
+    {
+        if (credentials is null)
+            return KnownModels;
+
+        using var request = BuildModelsRequest(ResolveToken(credentials));
+        var payload = await SendAsync<AnthropicModelsResponse>(request, cancellationToken);
+        return ToModelInfos(payload);
+    }
+
+    private async Task<T?> SendAsync<T>(HttpRequestMessage request, CancellationToken cancellationToken)
+    {
         try
         {
             using var response = await http.SendAsync(request, cancellationToken);
             EnsureSuccess(response);
 
             await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
-            var payload = await JsonSerializer.DeserializeAsync<AnthropicMessagesResponse>(stream, JsonOptions, cancellationToken);
-            return ToGatewayResponse(payload, prompt.ModelId);
+            return await JsonSerializer.DeserializeAsync<T>(stream, JsonOptions, cancellationToken);
         }
         catch (TaskCanceledException ex) when (!cancellationToken.IsCancellationRequested)
         {
-            throw new ProviderRequestException("Anthropic gateway request timed out", ex);
+            throw ProviderRequestException.TimedOut(GatewayName, ex);
+        }
+        catch (HttpRequestException ex)
+        {
+            throw ProviderRequestException.Unreachable(GatewayName, ex);
+        }
+        catch (JsonException ex)
+        {
+            throw new ProviderRequestException($"{GatewayName} returned an unreadable payload", ex);
         }
     }
 
-    // Credentials are per-configuration and ListModelsAsync carries none, so the known
-    // Anthropic catalog stays static (models are stable for subscription accounts).
-    public Task<IReadOnlyList<ModelInfo>> ListModelsAsync(CancellationToken cancellationToken = default) =>
-        Task.FromResult(KnownModels);
-
-    private static HttpRequestMessage BuildRequest(GatewayPrompt prompt)
-    {
-        var token = prompt.Credentials?.TryGetValue(OAuthTokenKey, out var oauthToken) is true
-            ? oauthToken
+    private static string ResolveToken(IReadOnlyDictionary<string, string>? credentials) =>
+        credentials?.TryGetValue(OAuthTokenKey, out var token) is true && !string.IsNullOrWhiteSpace(token)
+            ? token
             : throw new ProviderRequestException($"Missing '{OAuthTokenKey}' credential for the Anthropic subscription gateway");
 
-        var request = new HttpRequestMessage(HttpMethod.Post, MessagesUrl);
+    private static HttpRequestMessage BuildMessagesRequest(GatewayPrompt prompt)
+    {
+        var request = CreateAuthenticatedRequest(HttpMethod.Post, MessagesUrl, ResolveToken(prompt.Credentials));
+        request.Content = JsonContent.Create(BuildPayload(prompt), options: JsonOptions);
+        return request;
+    }
+
+    private static HttpRequestMessage BuildModelsRequest(string token) =>
+        CreateAuthenticatedRequest(HttpMethod.Get, ModelsUrl, token);
+
+    // The single place that decides Anthropic auth headers, so prompts and model listing
+    // always authenticate the same way.
+    private static HttpRequestMessage CreateAuthenticatedRequest(HttpMethod method, string uri, string token)
+    {
+        var request = new HttpRequestMessage(method, uri);
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
         request.Headers.TryAddWithoutValidation("anthropic-version", AnthropicVersion);
-        request.Content = JsonContent.Create(BuildPayload(prompt), options: JsonOptions);
         return request;
     }
 
@@ -98,17 +133,26 @@ internal sealed class AnthropicSubscriptionProvider(HttpClient http) : IGatewayP
         if (response.IsSuccessStatusCode)
             return;
 
-        throw new ProviderRequestException(
-            $"Anthropic gateway returned {(int)response.StatusCode} ({response.StatusCode})");
+        throw ProviderRequestException.FromStatus(GatewayName, response.StatusCode);
     }
 
     private static GatewayResponse ToGatewayResponse(AnthropicMessagesResponse? payload, string modelId)
     {
         var content = payload?.Content?.FirstOrDefault(c => c.Type == "text")?.Text
-            ?? throw new ProviderRequestException("Anthropic gateway returned no text content");
+            ?? throw new ProviderRequestException($"{GatewayName} returned no text content");
 
         return new GatewayResponse(content, payload.Model ?? modelId, payload.Usage?.OutputTokens ?? 0);
     }
+
+    private static IReadOnlyList<ModelInfo> ToModelInfos(AnthropicModelsResponse? payload) =>
+        payload?.Data?
+            .Where(m => !string.IsNullOrWhiteSpace(m.Id))
+            .Select(m => ToModelInfo(m.Id!, m.DisplayName))
+            .ToList()
+        ?? throw new ProviderRequestException($"{GatewayName} returned no model list");
+
+    private static ModelInfo ToModelInfo(string id, string? displayName) =>
+        new(id, string.IsNullOrWhiteSpace(displayName) ? id : displayName, AnthropicModelCapabilities.SupportsUltraMode(id));
 
     private sealed record AnthropicMessagesRequest(
         string Model,
@@ -129,4 +173,10 @@ internal sealed class AnthropicSubscriptionProvider(HttpClient http) : IGatewayP
     private sealed record AnthropicContentBlock(string Type, string? Text);
 
     private sealed record AnthropicUsage([property: JsonPropertyName("output_tokens")] int? OutputTokens);
+
+    private sealed record AnthropicModelsResponse(IReadOnlyList<AnthropicModel>? Data);
+
+    private sealed record AnthropicModel(
+        string? Id,
+        [property: JsonPropertyName("display_name")] string? DisplayName);
 }

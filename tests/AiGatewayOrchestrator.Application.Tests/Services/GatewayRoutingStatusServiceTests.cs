@@ -1,4 +1,4 @@
-using AiGatewayOrchestrator.Application.DTOs;
+using System.Net;
 using AiGatewayOrchestrator.Application.Services;
 using AiGatewayOrchestrator.Domain.Entities;
 using AiGatewayOrchestrator.Domain.Exceptions;
@@ -12,40 +12,50 @@ namespace AiGatewayOrchestrator.Application.Tests.Services;
 
 public sealed class GatewayRoutingStatusServiceTests
 {
+    private const string Secret = "stored-secret-key";
+
+    private static readonly IReadOnlyDictionary<string, string> StoredCredentials =
+        new Dictionary<string, string> { ["apiKey"] = Secret, ["baseUrl"] = "https://own.example.com" };
+
     private readonly IGatewayConfigurationRepository _repository = Substitute.For<IGatewayConfigurationRepository>();
     private readonly List<IGatewayProvider> _providers = [];
 
     private GatewayRoutingStatusService CreateSut() => new(_repository, _providers);
 
-    private static GatewayConfiguration CreateEntity(
-        Guid? id = null,
-        string providerType = "openai") =>
-        GatewayConfiguration.Rehydrate(
-            id ?? Guid.CreateVersion7(),
+    private GatewayConfiguration StoreEntity(string providerType = "openai")
+    {
+        var entity = GatewayConfiguration.Rehydrate(
+            Guid.CreateVersion7(),
             "test-config",
             providerType,
             Priority.From(1),
             "gpt-4",
             EffortLevel.Medium,
             false,
-            new Dictionary<string, string>(),
+            StoredCredentials,
             DateTimeOffset.UtcNow,
             DateTimeOffset.UtcNow);
+        _repository.GetByIdAsync(entity.Id, Arg.Any<CancellationToken>()).Returns(entity);
+        return entity;
+    }
 
     private IGatewayProvider AddProvider(string providerType, Task<IReadOnlyList<ModelInfo>> listModelsResult)
     {
         var provider = Substitute.For<IGatewayProvider>();
         provider.CanHandle(providerType).Returns(true);
-        provider.ListModelsAsync(Arg.Any<CancellationToken>()).Returns(listModelsResult);
+        provider.ListModelsAsync(Arg.Any<IReadOnlyDictionary<string, string>?>(), Arg.Any<CancellationToken>())
+            .Returns(listModelsResult);
         _providers.Add(provider);
         return provider;
     }
 
+    private static Task<IReadOnlyList<ModelInfo>> Fails(Exception exception) =>
+        Task.FromException<IReadOnlyList<ModelInfo>>(exception);
+
     [Fact]
-    public async Task GetStatusAsync_ReturnsReachableWhenProbeSucceeds()
+    public async Task GetStatusAsync_ReturnsReachableWithoutDetailWhenProbeSucceeds()
     {
-        var entity = CreateEntity();
-        _repository.GetByIdAsync(entity.Id, Arg.Any<CancellationToken>()).Returns(entity);
+        var entity = StoreEntity();
         AddProvider(entity.ProviderType, Task.FromResult<IReadOnlyList<ModelInfo>>([new ModelInfo("gpt-4", "GPT-4", false)]));
 
         var result = await CreateSut().GetStatusAsync(entity.Id);
@@ -54,28 +64,91 @@ public sealed class GatewayRoutingStatusServiceTests
         Assert.Equal(entity.ProviderType, result.ProviderType);
         Assert.Equal("reachable", result.Status);
         Assert.NotNull(result.CheckedAt);
+        Assert.Null(result.Detail);
     }
 
     [Fact]
-    public async Task GetStatusAsync_ReturnsUnreachableWhenProbeThrows()
+    public async Task GetStatusAsync_ProbesWithTheConfigurationsOwnCredentials()
     {
-        var entity = CreateEntity();
-        _repository.GetByIdAsync(entity.Id, Arg.Any<CancellationToken>()).Returns(entity);
-        var provider = AddProvider(entity.ProviderType, Task.FromException<IReadOnlyList<ModelInfo>>(new HttpRequestException("boom")));
+        var entity = StoreEntity();
+        var provider = AddProvider(entity.ProviderType, Task.FromResult<IReadOnlyList<ModelInfo>>([]));
+
+        await CreateSut().GetStatusAsync(entity.Id);
+
+        await provider.Received(1).ListModelsAsync(StoredCredentials, Arg.Any<CancellationToken>());
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.Unauthorized, "HTTP 401: credentials rejected")]
+    [InlineData(HttpStatusCode.Forbidden, "HTTP 403: credentials rejected")]
+    [InlineData(HttpStatusCode.TooManyRequests, "HTTP 429: rate limited")]
+    [InlineData(HttpStatusCode.InternalServerError, "HTTP 500: gateway error")]
+    public async Task GetStatusAsync_HttpFailure_ReturnsUnreachableWithStatusDetail(HttpStatusCode status, string expectedDetail)
+    {
+        var entity = StoreEntity();
+        AddProvider(entity.ProviderType, Fails(new TestProviderException($"rejected {Secret}", status)));
 
         var result = await CreateSut().GetStatusAsync(entity.Id);
 
         Assert.Equal("unreachable", result.Status);
         Assert.NotNull(result.CheckedAt);
-        Assert.Equal(entity.Id, result.GatewayId);
-        await provider.Received(1).ListModelsAsync(Arg.Any<CancellationToken>());
+        Assert.Equal(expectedDetail, result.Detail);
+    }
+
+    [Fact]
+    public async Task GetStatusAsync_ProviderTimeout_ReturnsUnreachableTimedOut()
+    {
+        var entity = StoreEntity();
+        AddProvider(entity.ProviderType, Fails(new TestProviderException("gateway request timed out", isTimeout: true)));
+
+        var result = await CreateSut().GetStatusAsync(entity.Id);
+
+        Assert.Equal("unreachable", result.Status);
+        Assert.Equal("timed out", result.Detail);
+    }
+
+    [Fact]
+    public async Task GetStatusAsync_CancellationNotRequestedByCaller_ReturnsUnreachableTimedOut()
+    {
+        var entity = StoreEntity();
+        AddProvider(entity.ProviderType, Fails(new OperationCanceledException("timed out")));
+
+        var result = await CreateSut().GetStatusAsync(entity.Id);
+
+        Assert.Equal("unreachable", result.Status);
+        Assert.NotNull(result.CheckedAt);
+        Assert.Equal("timed out", result.Detail);
+    }
+
+    [Fact]
+    public async Task GetStatusAsync_ProviderFailureWithoutStatus_UsesItsSafeMessage()
+    {
+        var entity = StoreEntity();
+        AddProvider(entity.ProviderType, Fails(new TestProviderException("Missing 'apiKey' credential for the API key gateway")));
+
+        var result = await CreateSut().GetStatusAsync(entity.Id);
+
+        Assert.Equal("unreachable", result.Status);
+        Assert.Equal("Missing 'apiKey' credential for the API key gateway", result.Detail);
+    }
+
+    [Fact]
+    public async Task GetStatusAsync_UnexpectedFailure_ReturnsGenericDetailWithoutItsMessage()
+    {
+        var entity = StoreEntity();
+        var provider = AddProvider(entity.ProviderType, Fails(new HttpRequestException($"boom https://own.example.com?key={Secret}")));
+
+        var result = await CreateSut().GetStatusAsync(entity.Id);
+
+        Assert.Equal("unreachable", result.Status);
+        Assert.Equal("probe failed", result.Detail);
+        await provider.Received(1).ListModelsAsync(Arg.Any<IReadOnlyDictionary<string, string>?>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
     public async Task GetStatusAsync_ReturnsUnknownWhenNoProviderMatches()
     {
-        var entity = CreateEntity(providerType: "nonexistent");
-        _repository.GetByIdAsync(entity.Id, Arg.Any<CancellationToken>()).Returns(entity);
+        var entity = StoreEntity(providerType: "nonexistent");
 
         var result = await CreateSut().GetStatusAsync(entity.Id);
 
@@ -83,6 +156,7 @@ public sealed class GatewayRoutingStatusServiceTests
         Assert.Null(result.CheckedAt);
         Assert.Equal(entity.Id, result.GatewayId);
         Assert.Equal("nonexistent", result.ProviderType);
+        Assert.Equal("no provider for type 'nonexistent'", result.Detail);
     }
 
     [Fact]
@@ -95,29 +169,36 @@ public sealed class GatewayRoutingStatusServiceTests
     }
 
     [Fact]
-    public async Task GetStatusAsync_ReturnsUnreachableWhenProbeTimesOut()
+    public async Task GetStatusAsync_CallerCancellation_Propagates()
     {
-        var entity = CreateEntity();
-        _repository.GetByIdAsync(entity.Id, Arg.Any<CancellationToken>()).Returns(entity);
-        AddProvider(entity.ProviderType, Task.FromException<IReadOnlyList<ModelInfo>>(new OperationCanceledException("timed out")));
+        using var cts = new CancellationTokenSource();
+        var entity = StoreEntity();
+        var provider = Substitute.For<IGatewayProvider>();
+        provider.CanHandle(entity.ProviderType).Returns(true);
+        provider.ListModelsAsync(Arg.Any<IReadOnlyDictionary<string, string>?>(), Arg.Any<CancellationToken>())
+            .Returns(_ =>
+            {
+                cts.Cancel();
+                return Fails(new OperationCanceledException(cts.Token));
+            });
+        _providers.Add(provider);
 
-        var result = await CreateSut().GetStatusAsync(entity.Id);
-
-        Assert.Equal("unreachable", result.Status);
-        Assert.NotNull(result.CheckedAt);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => CreateSut().GetStatusAsync(entity.Id, cts.Token));
     }
 
     [Fact]
     public async Task GetStatusAsync_ForwardsCancellationToken()
     {
         using var cts = new CancellationTokenSource();
-        var entity = CreateEntity();
-        _repository.GetByIdAsync(entity.Id, Arg.Any<CancellationToken>()).Returns(entity);
+        var entity = StoreEntity();
         var provider = AddProvider(entity.ProviderType, Task.FromResult<IReadOnlyList<ModelInfo>>([]));
 
         await CreateSut().GetStatusAsync(entity.Id, cts.Token);
 
         await _repository.Received(1).GetByIdAsync(entity.Id, cts.Token);
-        await provider.Received(1).ListModelsAsync(cts.Token);
+        await provider.Received(1).ListModelsAsync(StoredCredentials, cts.Token);
     }
+
+    private sealed class TestProviderException(string message, HttpStatusCode? statusCode = null, bool isTimeout = false)
+        : GatewayProviderException(message, statusCode, isTimeout);
 }

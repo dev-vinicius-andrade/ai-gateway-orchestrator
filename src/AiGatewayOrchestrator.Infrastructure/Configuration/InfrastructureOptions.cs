@@ -4,8 +4,8 @@ public sealed class ApiKeyGatewayOptions
 {
     public const string SectionName = "ApiKeyGateway";
 
-    /// <summary>Base URL of the default OpenAI-compatible gateway, used only for
-    /// ListModelsAsync (which carries no per-configuration credentials).</summary>
+    /// <summary>Base URL of the default OpenAI-compatible gateway, used only when models are
+    /// listed without a configuration's own credentials (GET /api/models/{providerType}).</summary>
     public string BaseUrl { get; set; } = "https://api.openai.com";
 
     public string? ApiKey { get; set; }

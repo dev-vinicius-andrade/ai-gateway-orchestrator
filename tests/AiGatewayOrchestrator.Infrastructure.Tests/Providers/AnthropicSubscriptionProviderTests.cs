@@ -37,23 +37,138 @@ public sealed class AnthropicSubscriptionProviderTests
     public void CanHandle_ReturnsExpectedResult(string providerType, bool expected) =>
         Assert.Equal(expected, _provider.CanHandle(providerType));
 
-    [Fact]
-    public async Task ListModelsAsync_ReturnsKnownAnthropicModels()
-    {
-        var models = await _provider.ListModelsAsync();
+    private static IReadOnlyDictionary<string, string> TokenCredentials(string token = "oauth-secret-token") =>
+        new Dictionary<string, string> { ["oauthAccessToken"] = token };
 
-        Assert.Equal(3, models.Count);
-        Assert.Contains(models, m => m.Id == "claude-sonnet-4-5");
-        Assert.Contains(models, m => m.Id == "claude-opus-4-5");
-        Assert.Contains(models, m => m.Id == "claude-haiku-4-5");
+    [Fact]
+    public async Task ListModelsAsync_WithoutCredentials_ReturnsKnownCatalogWithoutHttpCall()
+    {
+        var models = await _provider.ListModelsAsync(credentials: null);
+
+        Assert.Equal(
+            ["claude-fable-5-2", "claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"],
+            models.Select(m => m.Id));
+        Assert.Equal("Claude Fable 5.2", models[0].Name);
+        Assert.Null(_handler.Request);
+    }
+
+    [Theory]
+    [InlineData("claude-fable-5-2", true)]
+    [InlineData("claude-opus-5-5", true)]
+    [InlineData("claude-sonnet-5-5", false)]
+    [InlineData("claude-haiku-5-5", false)]
+    public async Task ListModelsAsync_WithoutCredentials_UltraModeOnlyForOpusAndFable(string modelId, bool expected)
+    {
+        var models = await _provider.ListModelsAsync(credentials: null);
+
+        Assert.Equal(expected, models.Single(m => m.Id == modelId).SupportsUltraMode);
+    }
+
+    [Theory]
+    [InlineData("claude-opus-5-5", true)]
+    [InlineData("claude-fable-5-2", true)]
+    [InlineData("CLAUDE-OPUS-4-1-20250805", true)]
+    [InlineData("claude-sonnet-5-5", false)]
+    [InlineData("claude-haiku-5-5", false)]
+    [InlineData("", false)]
+    public void SupportsUltraMode_TrueOnlyForOpusAndFable(string modelId, bool expected) =>
+        Assert.Equal(expected, AnthropicModelCapabilities.SupportsUltraMode(modelId));
+
+    [Fact]
+    public async Task ListModelsAsync_WithCredentials_GetsModelsEndpointWithPromptAuthHeaders()
+    {
+        _handler.NextResponse = JsonBody("{\"data\":[]}");
+
+        await _provider.ListModelsAsync(TokenCredentials("oauth-token-123"));
+
+        var request = _handler.Request!;
+        Assert.Equal(HttpMethod.Get, request.Method);
+        Assert.Equal("https://api.anthropic.com/v1/models?limit=100", request.RequestUri!.ToString());
+        Assert.Equal("Bearer oauth-token-123", request.Headers.Authorization?.ToString());
+        Assert.Equal("2023-06-01", request.Headers.GetValues("anthropic-version").Single());
+        Assert.False(request.Headers.Contains("x-api-key"));
     }
 
     [Fact]
-    public async Task ListModelsAsync_OpusSupportsUltraMode()
+    public async Task ListModelsAsync_WithCredentials_MapsIdDisplayNameAndUltraMode()
     {
-        var models = await _provider.ListModelsAsync();
+        _handler.NextResponse = JsonBody(
+            "{\"data\":[" +
+            "{\"type\":\"model\",\"id\":\"claude-opus-5-5\",\"display_name\":\"Claude Opus 5.5\"}," +
+            "{\"type\":\"model\",\"id\":\"claude-haiku-5-5\",\"display_name\":\"Claude Haiku 5.5\"}," +
+            "{\"type\":\"model\",\"id\":\"claude-new-model\"}" +
+            "],\"has_more\":false}");
 
-        Assert.True(models.First(m => m.Id == "claude-opus-4-5").SupportsUltraMode);
+        var models = await _provider.ListModelsAsync(TokenCredentials());
+
+        Assert.Equal(
+            [
+                new ModelInfo("claude-opus-5-5", "Claude Opus 5.5", SupportsUltraMode: true),
+                new ModelInfo("claude-haiku-5-5", "Claude Haiku 5.5", SupportsUltraMode: false),
+                new ModelInfo("claude-new-model", "claude-new-model", SupportsUltraMode: false),
+            ],
+            models);
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.Unauthorized)]
+    [InlineData(HttpStatusCode.InternalServerError)]
+    public async Task ListModelsAsync_WithCredentials_MapsErrorStatusToTypedFailure(HttpStatusCode status)
+    {
+        _handler.NextResponse = new HttpResponseMessage(status);
+
+        var exception = await Assert.ThrowsAsync<ProviderRequestException>(
+            () => _provider.ListModelsAsync(TokenCredentials()));
+
+        Assert.Equal(status, exception.StatusCode);
+        Assert.False(exception.IsTimeout);
+        Assert.DoesNotContain("oauth-secret-token", exception.Message);
+    }
+
+    [Fact]
+    public async Task ListModelsAsync_WithCredentials_MapsTimeoutToTypedFailure()
+    {
+        using var http = new HttpClient(new TimeoutHandler());
+        var provider = new AnthropicSubscriptionProvider(http);
+
+        var exception = await Assert.ThrowsAsync<ProviderRequestException>(
+            () => provider.ListModelsAsync(TokenCredentials()));
+
+        Assert.True(exception.IsTimeout);
+        Assert.Null(exception.StatusCode);
+    }
+
+    [Fact]
+    public async Task ListModelsAsync_WithCredentials_MapsConnectionFailureWithoutLeakingDetails()
+    {
+        using var http = new HttpClient(new ThrowingHandler(new HttpRequestException("No such host: secret.internal")));
+        var provider = new AnthropicSubscriptionProvider(http);
+
+        var exception = await Assert.ThrowsAsync<ProviderRequestException>(
+            () => provider.ListModelsAsync(TokenCredentials()));
+
+        Assert.DoesNotContain("secret.internal", exception.Message);
+    }
+
+    [Fact]
+    public async Task ListModelsAsync_WithCredentialsMissingToken_ThrowsWithoutHttpCall()
+    {
+        var exception = await Assert.ThrowsAsync<ProviderRequestException>(
+            () => _provider.ListModelsAsync(new Dictionary<string, string>()));
+
+        Assert.Contains("oauthAccessToken", exception.Message);
+        Assert.Null(_handler.Request);
+    }
+
+    [Fact]
+    public async Task SendPromptAsync_ErrorStatusCarriesTypedStatusCode()
+    {
+        _handler.NextResponse = new HttpResponseMessage(HttpStatusCode.Unauthorized);
+
+        var exception = await Assert.ThrowsAsync<ProviderRequestException>(
+            () => _provider.SendPromptAsync(CreatePrompt(TokenCredentials())));
+
+        Assert.Equal(HttpStatusCode.Unauthorized, exception.StatusCode);
     }
 
     [Fact]
@@ -189,6 +304,13 @@ public sealed class AnthropicSubscriptionProviderTests
 
             return NextResponse ?? throw new InvalidOperationException("No response configured");
         }
+    }
+
+    private sealed class ThrowingHandler(Exception exception) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request, CancellationToken cancellationToken) =>
+            Task.FromException<HttpResponseMessage>(exception);
     }
 
     private sealed class TimeoutHandler : HttpMessageHandler

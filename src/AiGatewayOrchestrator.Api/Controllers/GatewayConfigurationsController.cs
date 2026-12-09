@@ -59,6 +59,16 @@ public sealed class GatewayConfigurationsController(
         return Ok(response);
     }
 
+    [HttpGet("{id:guid}/models")]
+    [ProducesResponseType(typeof(IReadOnlyList<ModelInfoResponse>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status502BadGateway)]
+    public async Task<IActionResult> ListModelsAsync(Guid id, CancellationToken cancellationToken)
+    {
+        var models = await service.ListGatewayModelsAsync(id, cancellationToken);
+        return Ok(models);
+    }
+
     [HttpDelete("{id:guid}")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]

@@ -166,7 +166,7 @@ public sealed class GatewayConfigurationApplicationServiceTests
         };
         var provider = Substitute.For<IGatewayProvider>();
         provider.CanHandle("openai").Returns(true);
-        provider.ListModelsAsync(Arg.Any<CancellationToken>())
+        provider.ListModelsAsync(null, Arg.Any<CancellationToken>())
             .Returns(models);
         _providers.Add(provider);
 
@@ -176,6 +176,44 @@ public sealed class GatewayConfigurationApplicationServiceTests
         Assert.Equal("gpt-4", results[0].Id);
         Assert.True(results[0].SupportsUltraMode);
         Assert.False(results[1].SupportsUltraMode);
+    }
+
+    [Fact]
+    public async Task ListGatewayModelsAsync_AsksProviderWithStoredCredentials()
+    {
+        var credentials = new Dictionary<string, string> { ["apiKey"] = "stored-key" };
+        var entity = GatewayConfiguration.Rehydrate(
+            Guid.CreateVersion7(), "cfg", "openai", Priority.From(1), "gpt-4", EffortLevel.Medium, false,
+            credentials, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow);
+        _repository.GetByIdAsync(entity.Id, Arg.Any<CancellationToken>()).Returns(entity);
+        var provider = Substitute.For<IGatewayProvider>();
+        provider.CanHandle("openai").Returns(true);
+        provider.ListModelsAsync(credentials, Arg.Any<CancellationToken>())
+            .Returns([new ModelInfo("gpt-4", "GPT-4", false)]);
+        _providers.Add(provider);
+
+        var results = await CreateSut().ListGatewayModelsAsync(entity.Id);
+
+        Assert.Equal("gpt-4", Assert.Single(results).Id);
+        await provider.DidNotReceive().ListModelsAsync(null, Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task ListGatewayModelsAsync_ThrowsGatewayNotFoundForUnknownId()
+    {
+        var id = Guid.NewGuid();
+        _repository.GetByIdAsync(id, Arg.Any<CancellationToken>()).Returns((GatewayConfiguration?)null);
+
+        await Assert.ThrowsAsync<GatewayNotFoundException>(() => CreateSut().ListGatewayModelsAsync(id));
+    }
+
+    [Fact]
+    public async Task ListGatewayModelsAsync_ThrowsWhenNoProviderHandlesTheType()
+    {
+        var entity = CreateEntity(providerType: "nonexistent");
+        _repository.GetByIdAsync(entity.Id, Arg.Any<CancellationToken>()).Returns(entity);
+
+        await Assert.ThrowsAsync<NoGatewayProviderFoundException>(() => CreateSut().ListGatewayModelsAsync(entity.Id));
     }
 
     [Fact]

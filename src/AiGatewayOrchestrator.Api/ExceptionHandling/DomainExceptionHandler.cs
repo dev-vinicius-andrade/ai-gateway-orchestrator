@@ -29,6 +29,7 @@ internal sealed class DomainExceptionHandler : IExceptionHandler
             NoGatewayProviderFoundException => (StatusCodes.Status400BadRequest, "Bad Request"),
             InvalidPromptException => (StatusCodes.Status400BadRequest, "Bad Request"),
             AllGatewaysFailedException => (StatusCodes.Status502BadGateway, "Bad Gateway"),
+            GatewayProviderException => (StatusCodes.Status502BadGateway, "Bad Gateway"),
             NoGatewaysConfiguredException => (StatusCodes.Status503ServiceUnavailable, "Service Unavailable"),
             _ => (StatusCodes.Status500InternalServerError, "Internal Server Error"),
         };
@@ -37,6 +38,8 @@ internal sealed class DomainExceptionHandler : IExceptionHandler
         {
             Status = status,
             Title = title,
+            // Domain exception messages are secret-free by contract (provider failures
+            // name the gateway kind and status only, never credentials or URLs).
             Detail = exception.Message,
         };
     }

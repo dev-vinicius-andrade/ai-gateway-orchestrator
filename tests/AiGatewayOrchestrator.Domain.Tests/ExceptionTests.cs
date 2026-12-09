@@ -71,4 +71,31 @@ public sealed class ExceptionTests
         Assert.Equal("bad conversation", ex.Message);
         Assert.IsAssignableFrom<DomainException>(ex);
     }
+
+    [Fact]
+    public void GatewayProviderException_CarriesStatusCodeAndTimeoutFlag()
+    {
+        var inner = new InvalidOperationException("inner");
+        var ex = new TestGatewayProviderException("gateway returned 401", System.Net.HttpStatusCode.Unauthorized, isTimeout: false, inner);
+
+        Assert.Equal(System.Net.HttpStatusCode.Unauthorized, ex.StatusCode);
+        Assert.False(ex.IsTimeout);
+        Assert.Same(inner, ex.InnerException);
+        Assert.IsAssignableFrom<DomainException>(ex);
+    }
+
+    [Fact]
+    public void GatewayProviderException_DefaultsToNoStatusAndNoTimeout()
+    {
+        var ex = new TestGatewayProviderException("missing credential");
+
+        Assert.Null(ex.StatusCode);
+        Assert.False(ex.IsTimeout);
+    }
+
+    private sealed class TestGatewayProviderException(
+        string message,
+        System.Net.HttpStatusCode? statusCode = null,
+        bool isTimeout = false,
+        Exception? innerException = null) : GatewayProviderException(message, statusCode, isTimeout, innerException);
 }

@@ -163,12 +163,12 @@ public sealed class ApiKeyGatewayProviderTests
     }
 
     [Fact]
-    public async Task ListModelsAsync_RequestsConfiguredModelsUrl()
+    public async Task ListModelsAsync_WithoutCredentials_RequestsConfiguredDefaultGateway()
     {
         _handler.NextResponse = JsonBody(
             "{\"data\":[{\"id\":\"gpt-5\"},{\"id\":\"gpt-5-mini\"}]}");
 
-        var models = await _provider.ListModelsAsync();
+        var models = await _provider.ListModelsAsync(credentials: null);
 
         Assert.Equal("https://gateway.example.com/v1/models", _handler.Request!.RequestUri!.ToString());
         Assert.Equal("Bearer models-key", _handler.Request.Headers.Authorization?.ToString());
@@ -178,11 +178,77 @@ public sealed class ApiKeyGatewayProviderTests
     }
 
     [Fact]
-    public async Task ListModelsAsync_MapsHttpErrorStatusToProviderFailure()
+    public async Task ListModelsAsync_WithCredentials_RequestsTheGatewaysOwnBaseUrlAndKey()
+    {
+        _handler.NextResponse = JsonBody(
+            "{\"data\":[{\"id\":\"llama-4\"}]}");
+
+        var models = await _provider.ListModelsAsync(Credentials("https://own.example.com/", "own-key"));
+
+        Assert.Equal(HttpMethod.Get, _handler.Request!.Method);
+        Assert.Equal("https://own.example.com/v1/models", _handler.Request.RequestUri!.ToString());
+        Assert.Equal("Bearer own-key", _handler.Request.Headers.Authorization?.ToString());
+        Assert.Equal([new ModelInfo("llama-4", "llama-4", SupportsUltraMode: false)], models);
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.Unauthorized)]
+    [InlineData(HttpStatusCode.InternalServerError)]
+    public async Task ListModelsAsync_WithCredentials_MapsErrorStatusToTypedFailure(HttpStatusCode status)
+    {
+        _handler.NextResponse = new HttpResponseMessage(status);
+
+        var exception = await Assert.ThrowsAsync<ProviderRequestException>(
+            () => _provider.ListModelsAsync(Credentials()));
+
+        Assert.Equal(status, exception.StatusCode);
+        Assert.False(exception.IsTimeout);
+        Assert.DoesNotContain("secret-key", exception.Message);
+        Assert.DoesNotContain("gateway.example.com", exception.Message);
+    }
+
+    [Fact]
+    public async Task ListModelsAsync_WithoutCredentials_MapsErrorStatusToTypedFailure()
     {
         _handler.NextResponse = new HttpResponseMessage(HttpStatusCode.Unauthorized);
 
-        await Assert.ThrowsAsync<ProviderRequestException>(() => _provider.ListModelsAsync());
+        var exception = await Assert.ThrowsAsync<ProviderRequestException>(() => _provider.ListModelsAsync(credentials: null));
+
+        Assert.Equal(HttpStatusCode.Unauthorized, exception.StatusCode);
+    }
+
+    [Fact]
+    public async Task ListModelsAsync_WithCredentials_MapsTimeoutToTypedFailure()
+    {
+        using var http = new HttpClient(new TimeoutHandler());
+        var provider = new ApiKeyGatewayProvider(http, Options.Create(new ApiKeyGatewayOptions()));
+
+        var exception = await Assert.ThrowsAsync<ProviderRequestException>(
+            () => provider.ListModelsAsync(Credentials()));
+
+        Assert.True(exception.IsTimeout);
+        Assert.Null(exception.StatusCode);
+    }
+
+    [Fact]
+    public async Task ListModelsAsync_WithCredentialsMissingApiKey_ThrowsWithoutHttpCall()
+    {
+        var exception = await Assert.ThrowsAsync<ProviderRequestException>(
+            () => _provider.ListModelsAsync(new Dictionary<string, string> { ["baseUrl"] = "https://x" }));
+
+        Assert.Contains("apiKey", exception.Message);
+        Assert.Null(_handler.Request);
+    }
+
+    [Fact]
+    public async Task ListModelsAsync_WithRelativeBaseUrl_ThrowsWithoutEchoingIt()
+    {
+        var exception = await Assert.ThrowsAsync<ProviderRequestException>(
+            () => _provider.ListModelsAsync(Credentials(baseUrl: "not-a-url?token=hidden")));
+
+        Assert.Contains("baseUrl", exception.Message);
+        Assert.DoesNotContain("hidden", exception.Message);
+        Assert.Null(_handler.Request);
     }
 
     private sealed class RecordingHandler : HttpMessageHandler
