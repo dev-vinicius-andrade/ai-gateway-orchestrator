@@ -1,0 +1,159 @@
+# AI Gateway Orchestrator
+
+A self-hosted gateway that routes prompts to several AI providers in a configured priority order. If the gateway with the highest priority fails, the request goes to the next one, along with a summary of the conversation so far. Provider subscriptions and API keys are stored in one place, and a web manager UI sets the order, model, effort level and ultra mode for each gateway.
+
+It is meant for a single operator on a home network.
+
+## Architecture
+
+- **API** (`src/`, .NET 11): Domain, Application (routing engine, context summarizer), Infrastructure (EF Core + Npgsql, provider adapters) and Api (controllers, `Program.cs`) layers. It applies EF Core migrations itself at startup.
+- **Database**: PostgreSQL 16.
+- **Manager UI** (`web/`, React 19 + Vite + TypeScript). In Docker, nginx serves the built UI and proxies `/api/*` to the API, adding the `X-Api-Key` header. The browser never holds the key.
+
+```
+browser --> web (nginx :80, host :3000) --/api/* + X-Api-Key--> api (:8080) --> postgres (:5432)
+                                                                   |
+                                                                   +--> AI providers
+```
+
+## Quick start (Docker Compose)
+
+Requirements: Docker with Compose v2.
+
+```sh
+# Optional: set a real key (otherwise the development fallback "dev-local-key" is used)
+echo "GATEWAY_API_KEY=$(openssl rand -hex 32)" > .env
+
+docker compose up --build
+```
+
+- Manager UI: http://localhost:3000
+- API: http://localhost:8080 (every `/api/*` call needs the `X-Api-Key` header; `GET /healthz` does not)
+- PostgreSQL: localhost:5432 (user/password/db `aigateway` / `aigateway_dev` / `aigateway`)
+
+Named volumes: `pgdata` (database) and `dpkeys` (Data Protection key ring, which is needed to decrypt stored credentials). Do not delete `dpkeys` unless you are prepared to enter every gateway credential again.
+
+## Local development
+
+Backend (solution `AiGatewayOrchestrator.slnx`):
+
+```sh
+dotnet build AiGatewayOrchestrator.slnx
+dotnet test AiGatewayOrchestrator.slnx
+dotnet test tests/AiGatewayOrchestrator.Domain.Tests          # one test project
+dotnet run --project src/AiGatewayOrchestrator.Api            # listens on 8080
+dotnet ef migrations add <Name> --project src/AiGatewayOrchestrator.Infrastructure
+```
+
+For a local database only: `docker compose up postgres`.
+
+When running the API outside Docker, set at least `Auth__ApiKey` and `DataProtection__KeysPath` (any writable directory that persists between runs).
+
+Frontend (`web/`):
+
+```sh
+cd web
+npm install
+npm run dev        # Vite dev server; proxies /api to http://localhost:8080
+npm run build
+npm test           # vitest + @testing-library/react
+npx vitest run src/pages/DashboardPage.test.tsx               # one test file
+```
+
+The Vite dev proxy adds `X-Api-Key` to proxied `/api` requests when `GATEWAY_API_KEY` is set in the shell or in `web/.env.local`. The variable has no `VITE_` prefix, so it is never bundled into client code.
+
+```sh
+GATEWAY_API_KEY=dev-local-key npm run dev
+```
+
+## Manager UI
+
+- **Dashboard**: gateways in priority order with a live reachability badge and the failure reason.
+- **Gateways**: create, edit, delete and reorder gateways; set model, effort and ultra mode; enter credentials (write-only).
+- **History**: every routed prompt with its attempts, so a failover shows which gateway failed and why.
+- **Playground**: send one test prompt through the gateway and see which model answered.
+
+## Configuration
+
+ASP.NET configuration keys map to environment variables with `__` as the section separator.
+
+| Environment variable | Used by | Default in compose | Description |
+| --- | --- | --- | --- |
+| `GATEWAY_API_KEY` | compose, `web`, Vite dev proxy | `dev-local-key` | Shared API key. Compose passes it to the API as `Auth__ApiKey` and to nginx, which injects it as `X-Api-Key`. |
+| `Auth__ApiKey` | API | `${GATEWAY_API_KEY}` | Value required in the `X-Api-Key` header on every `/api/*` request. |
+| `DataProtection__KeysPath` | API | `/keys` (volume `dpkeys`) | Directory for the ASP.NET Data Protection key ring used to encrypt stored credentials. Must be persistent. |
+| `ConnectionStrings__GatewayDb` | API | `Host=postgres;Port=5432;Database=aigateway;Username=aigateway;Password=aigateway_dev` | PostgreSQL connection string. |
+| `Summarization__BaseUrl` | API | empty | Optional. Base URL of an OpenAI-compatible endpoint used to summarize context on failover. |
+| `Summarization__ApiKey` | API | empty | Optional. API key for the summarization endpoint. |
+| `Summarization__Model` | API | empty | Optional. Model used for summarization. |
+| `ApiKeyGateway__BaseUrl` | API | `https://api.openai.com` | Default OpenAI-compatible service, used only by `GET /api/models/api-key` (model list on the create form). |
+| `ApiKeyGateway__ApiKey` | API | empty | API key for that listing. Without it the create form falls back to manual model entry. |
+| `RoutingHistory__MaxEntries` | API | `1000` | Number of routing history entries kept; older ones are deleted. |
+
+The compose file reads all of these from the shell or from a `.env` file next to `docker-compose.yml`. Keep `.env` out of version control.
+
+## Provider types and credentials
+
+A gateway configuration has a `providerType`, which is set when it is created and cannot be changed later, and a credentials map. Credentials are write-only: the API never returns them, and sending empty credentials on update deletes the stored ones.
+
+| `providerType` | Credential keys | Behaviour |
+| --- | --- | --- |
+| `anthropic-subscription` | `oauthAccessToken` | Calls `https://api.anthropic.com/v1/messages` with the token as a Bearer token. Models are listed from `https://api.anthropic.com/v1/models` with the gateway's own token; without a token the fixed list (Claude Fable 5.2, Opus 5.5, Sonnet 5.5, Haiku 5.5) is shown. Effort is passed through as `low`/`medium`/`high`/`max`. |
+| `api-key` | `baseUrl`, `apiKey` | Calls `{baseUrl}/v1/chat/completions` on any OpenAI-compatible service with the key as a Bearer token. Models come from `{baseUrl}/v1/models` of that gateway; `ApiKeyGateway__BaseUrl` is only used when listing by provider type, before a gateway exists. Effort `max` is sent as `high`. |
+
+## API
+
+All `/api/*` endpoints require `X-Api-Key: <Auth:ApiKey>`. `GET /healthz` does not.
+
+| Method and path | Purpose |
+| --- | --- |
+| `GET /api/gateway-configurations` | List gateway configurations. |
+| `GET /api/gateway-configurations/{id}` | Get one configuration. |
+| `POST /api/gateway-configurations` | Create a configuration. |
+| `PUT /api/gateway-configurations/{id}` | Update a configuration. |
+| `DELETE /api/gateway-configurations/{id}` | Delete a configuration. |
+| `GET /api/gateway-configurations/{id}/status` | Probes the gateway with its own credentials: `reachable`, `unreachable` or `unknown`, plus a short `detail` on failure. |
+| `GET /api/gateway-configurations/{id}/models` | Models available with that gateway's stored credentials. |
+| `GET /api/models/{providerType}` | Available models for a provider type. |
+| `POST /api/prompts` | Route a prompt through the gateways in priority order. |
+| `GET /api/routing-history?limit=50` | Recent routed prompts, newest first, with every gateway attempt (limit 1-200). Prompt and response text are not stored. |
+| `GET /healthz` | Liveness check (anonymous). |
+
+In the Development environment the API serves its OpenAPI document at `/openapi/v1.json`.
+
+Sending a prompt directly to the API:
+
+```sh
+curl -s http://localhost:8080/api/prompts \
+  -H "Content-Type: application/json" \
+  -H "X-Api-Key: dev-local-key" \
+  -d '{ "messages": [ { "role": "user", "content": "Summarize the CAP theorem in two sentences." } ] }'
+```
+
+Response (errors are ProblemDetails: 400 invalid conversation, 502 every gateway failed, 503 no gateway configured):
+
+```json
+{ "content": "...", "modelUsed": "claude-sonnet-5-5", "tokensUsed": 87 }
+```
+
+Through the web container (`http://localhost:3000/api/prompts`) the header is not needed, because nginx adds it.
+
+## Failover and context summarization
+
+1. The API loads every gateway configuration ordered by priority (1 is highest).
+2. It sends the prompt to the first gateway, using that gateway's model, effort level and ultra mode.
+3. If the call fails (an HTTP error, a timeout, missing credentials or an empty response), the conversation is summarized before it goes to the next gateway:
+   - If `Summarization__BaseUrl`, `Summarization__ApiKey` and `Summarization__Model` are all set, an AI summary of the transcript replaces the messages.
+   - If they are not set, or the summarization call fails, the API keeps the last 3 messages (heuristic summary).
+   - Either way, a system message stating which provider failed is added at the start.
+4. This repeats down the list. The first successful response is returned. If every gateway fails, the API answers 502; the per-gateway failure reasons are in the routing history (`/history` page).
+
+Summarization never blocks failover: if it fails, the heuristic summary is used.
+
+## Security notes
+
+- **API key**: every `/api/*` request must carry `X-Api-Key`. Set `GATEWAY_API_KEY` to a long random value. `dev-local-key` is only a development fallback. The browser never sees the key: nginx (Docker) or the Vite dev proxy (development) adds it.
+- **The UI itself has no login.** Anyone who can reach port 3000 can use the API through the proxy. Keep the stack on a trusted LAN or behind a VPN or an authenticating reverse proxy. Do not expose ports 3000, 8080 or 5432 to the internet.
+- **Stored credentials** (OAuth tokens, provider API keys) are encrypted with ASP.NET Data Protection before they are written to PostgreSQL. The key ring lives in `DataProtection__KeysPath` (the `dpkeys` volume). Back it up together with the database. If the keys are lost, the stored credentials cannot be decrypted.
+- **Database password**: the compose defaults (`aigateway_dev`) are for development. Change them, and do not publish port 5432, on anything shared.
+- Never commit `.env` or any file that contains real keys.
