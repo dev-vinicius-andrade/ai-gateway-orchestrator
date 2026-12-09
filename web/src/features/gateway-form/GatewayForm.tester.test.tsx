@@ -1,9 +1,10 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ApiError } from "../../api/client";
 import type { GatewayConfiguration, ModelInfo } from "../../api/types";
+import { renderInDataRouter } from "../../testing/renderInDataRouter";
 import { GatewayForm, type GatewayFormPayload } from "./GatewayForm";
 
 const listModelsMock = vi.hoisted(() => vi.fn());
@@ -61,7 +62,7 @@ describe("GatewayForm tester: credentials write-only guarantees", () => {
   it("edit without touching credentials sends NO credentials field and no providerType", async () => {
     const user = userEvent.setup();
     const onSubmit = vi.fn().mockResolvedValue(undefined);
-    render(<Harness config={config} onSubmit={onSubmit} />);
+    renderInDataRouter(<Harness config={config} onSubmit={onSubmit} />);
 
     await waitForModels();
     await user.click(screen.getByRole("button", { name: "Save gateway" }));
@@ -76,7 +77,7 @@ describe("GatewayForm tester: credentials write-only guarantees", () => {
   it("entering then clearing a credential row sends no credentials", async () => {
     const user = userEvent.setup();
     const onSubmit = vi.fn().mockResolvedValue(undefined);
-    render(<Harness config={config} onSubmit={onSubmit} />);
+    renderInDataRouter(<Harness config={config} onSubmit={onSubmit} />);
 
     await waitForModels();
     await user.type(screen.getByLabelText("Key"), "apiKey");
@@ -93,7 +94,7 @@ describe("GatewayForm tester: credentials write-only guarantees", () => {
   it("a key with an empty value is incomplete: submit is blocked, stored credentials kept, row error shown", async () => {
     const user = userEvent.setup();
     const onSubmit = vi.fn().mockResolvedValue(undefined);
-    render(<Harness config={config} onSubmit={onSubmit} />);
+    renderInDataRouter(<Harness config={config} onSubmit={onSubmit} />);
 
     await waitForModels();
     await user.type(screen.getByLabelText("Key"), "apiKey");
@@ -112,7 +113,7 @@ describe("GatewayForm tester: credentials write-only guarantees", () => {
   it("a value-only row (no key) is incomplete: submit is blocked with a row error", async () => {
     const user = userEvent.setup();
     const onSubmit = vi.fn().mockResolvedValue(undefined);
-    render(<Harness config={config} onSubmit={onSubmit} />);
+    renderInDataRouter(<Harness config={config} onSubmit={onSubmit} />);
 
     await waitForModels();
     await user.type(screen.getByLabelText("Value"), "test-key-123");
@@ -129,7 +130,7 @@ describe("GatewayForm tester: credentials write-only guarantees", () => {
   it("a whitespace-only key with a value is incomplete: submit is blocked with a row error", async () => {
     const user = userEvent.setup();
     const onSubmit = vi.fn().mockResolvedValue(undefined);
-    render(<Harness config={config} onSubmit={onSubmit} />);
+    renderInDataRouter(<Harness config={config} onSubmit={onSubmit} />);
 
     await waitForModels();
     await user.type(screen.getByLabelText("Key"), "   ");
@@ -147,7 +148,7 @@ describe("GatewayForm tester: credentials write-only guarantees", () => {
   it("a repeated credential key blocks submit with a row error until it is renamed", async () => {
     const user = userEvent.setup();
     const onSubmit = vi.fn().mockResolvedValue(undefined);
-    render(<Harness config={config} onSubmit={onSubmit} />);
+    renderInDataRouter(<Harness config={config} onSubmit={onSubmit} />);
 
     await waitForModels();
     await user.click(screen.getByRole("button", { name: "Add credential" }));
@@ -181,7 +182,7 @@ describe("GatewayForm tester: credentials write-only guarantees", () => {
   it("removing the repeated row clears the duplicate error", async () => {
     const user = userEvent.setup();
     const onSubmit = vi.fn().mockResolvedValue(undefined);
-    render(<Harness config={config} onSubmit={onSubmit} />);
+    renderInDataRouter(<Harness config={config} onSubmit={onSubmit} />);
 
     await waitForModels();
     await user.click(screen.getByRole("button", { name: "Add credential" }));
@@ -201,7 +202,7 @@ describe("GatewayForm tester: credentials write-only guarantees", () => {
   it("unicode, emoji, HTML, SQL and traversal in credential keys/values travel as plain text", async () => {
     const user = userEvent.setup();
     const onSubmit = vi.fn().mockResolvedValue(undefined);
-    render(<Harness config={config} onSubmit={onSubmit} />);
+    renderInDataRouter(<Harness config={config} onSubmit={onSubmit} />);
 
     await waitForModels();
     await user.type(screen.getByLabelText("Key"), "clé_sécurité");
@@ -224,7 +225,7 @@ describe("GatewayForm tester: credentials write-only guarantees", () => {
   it("always includes credentials in the create payload, even empty", async () => {
     const user = userEvent.setup();
     const onSubmit = vi.fn().mockResolvedValue(undefined);
-    render(<Harness onSubmit={onSubmit} />);
+    renderInDataRouter(<Harness onSubmit={onSubmit} />);
 
     await waitForModels();
     await user.type(screen.getByLabelText("Name"), "No creds");
@@ -243,7 +244,7 @@ describe("GatewayForm tester: client validation", () => {
   async function expectPriorityRejected(priority: string) {
     const user = userEvent.setup();
     const onSubmit = vi.fn().mockResolvedValue(undefined);
-    render(<Harness onSubmit={onSubmit} />);
+    renderInDataRouter(<Harness onSubmit={onSubmit} />);
 
     await waitForModels();
     await user.type(screen.getByLabelText("Name"), "Valid name");
@@ -275,7 +276,7 @@ describe("GatewayForm tester: client validation", () => {
   it("accepts a huge but finite priority", async () => {
     const user = userEvent.setup();
     const onSubmit = vi.fn().mockResolvedValue(undefined);
-    render(<Harness onSubmit={onSubmit} />);
+    renderInDataRouter(<Harness onSubmit={onSubmit} />);
 
     await waitForModels();
     await user.type(screen.getByLabelText("Name"), "Big");
@@ -291,7 +292,7 @@ describe("GatewayForm tester: client validation", () => {
   it("rejects a whitespace-only name and trims on submit", async () => {
     const user = userEvent.setup();
     const onSubmit = vi.fn().mockResolvedValue(undefined);
-    render(<Harness onSubmit={onSubmit} />);
+    renderInDataRouter(<Harness onSubmit={onSubmit} />);
 
     await waitForModels();
     await user.type(screen.getByLabelText("Name"), "   ");
@@ -319,7 +320,7 @@ describe("GatewayForm tester: server error rendering", () => {
         errors: { modelId: ["Unknown model for this provider."] },
       }),
     );
-    render(<Harness config={config} onSubmit={onSubmit} />);
+    renderInDataRouter(<Harness config={config} onSubmit={onSubmit} />);
 
     await waitForModels();
     await user.click(screen.getByRole("button", { name: "Save gateway" }));
@@ -335,7 +336,7 @@ describe("GatewayForm tester: server error rendering", () => {
         errors: { Name: ["Name is too long."] },
       }),
     );
-    render(<Harness config={config} onSubmit={onSubmit} />);
+    renderInDataRouter(<Harness config={config} onSubmit={onSubmit} />);
 
     await waitForModels();
     await user.click(screen.getByRole("button", { name: "Save gateway" }));
@@ -346,7 +347,7 @@ describe("GatewayForm tester: server error rendering", () => {
   it("a 502 with an empty problem shows the status fallback alert", async () => {
     const user = userEvent.setup();
     const onSubmit = vi.fn().mockRejectedValue(new ApiError(502, {}));
-    render(<Harness config={config} onSubmit={onSubmit} />);
+    renderInDataRouter(<Harness config={config} onSubmit={onSubmit} />);
 
     await waitForModels();
     await user.click(screen.getByRole("button", { name: "Save gateway" }));
@@ -361,7 +362,7 @@ describe("GatewayForm tester: unknown stored modelId and ultra mode", () => {
   it("keeps an unknown stored modelId as a selectable option and preserves ultraMode via the diff PUT", async () => {
     const user = userEvent.setup();
     const onSubmit = vi.fn().mockResolvedValue(undefined);
-    render(
+    renderInDataRouter(
       <Harness
         config={{ ...config, modelId: "legacy-model", ultraMode: true }}
         models={models}
@@ -386,7 +387,7 @@ describe("GatewayForm tester: unknown stored modelId and ultra mode", () => {
 
   it("gates the ultra toggle on supportsUltraMode when a list is present", async () => {
     const user = userEvent.setup();
-    render(<Harness onSubmit={vi.fn()} />);
+    renderInDataRouter(<Harness onSubmit={vi.fn()} />);
 
     await waitForModels();
     expect(screen.getByRole("checkbox", { name: "Ultra mode" })).toBeDisabled();
@@ -400,7 +401,7 @@ describe("GatewayForm tester: unknown stored modelId and ultra mode", () => {
 describe("GatewayForm tester: accessibility (static)", () => {
   it("exposes labels, roles and disabled-submit state for keyboard users", async () => {
     const user = userEvent.setup();
-    render(<Harness onSubmit={vi.fn()} />);
+    renderInDataRouter(<Harness onSubmit={vi.fn()} />);
 
     await screen.findByRole("combobox", { name: "Model" });
     for (const label of ["Name", "Provider type", "Priority", "Model", "Effort level", "Ultra mode", "Key", "Value"]) {
@@ -415,7 +416,7 @@ describe("GatewayForm tester: accessibility (static)", () => {
   });
 
   it("associates the Model field label with its control once models are loaded", async () => {
-    render(<Harness onSubmit={vi.fn()} />);
+    renderInDataRouter(<Harness onSubmit={vi.fn()} />);
 
     const select = await screen.findByRole("combobox", { name: "Model" });
     expect(document.querySelector("label[for='model']")).not.toBeNull();

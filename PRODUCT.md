@@ -46,4 +46,4 @@ Served by the .NET 11 API (port 8080 in docker-compose; Vite dev proxy in develo
 
 ## Accessibility & Inclusion
 
-ASSUMPTION (unconfirmed — user AFK): WCAG AA contrast and full keyboard operability are the bar, from a 375px phone width up. The delete confirm dialog traps focus. Known gap: unsaved form changes are guarded only against reload / tab close (beforeunload); in-app navigation needs a data router before react-router's useBlocker can warn.
+ASSUMPTION (unconfirmed — user AFK): WCAG AA contrast and full keyboard operability are the bar, from a 375px phone width up. Confirm dialogs (delete, discard changes) trap focus and cancel on Escape. Unsaved gateway form changes are guarded against reload / tab close (beforeunload) and against in-app navigation (data router + useBlocker: a "Discard changes?" dialog with Keep editing as the default); no prompt when nothing changed or on the redirect after a successful save.

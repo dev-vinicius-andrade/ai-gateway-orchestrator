@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from "react"
 
 import { ApiError } from "../../api/client";
 import type { CreateGatewayConfigurationRequest, EffortLevel, GatewayConfiguration, ModelInfo, ProblemDetails, ProviderType, UpdateGatewayConfigurationRequest } from "../../api/types";
+import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { CredentialsEditor } from "../../components/CredentialsEditor";
 import { Field, fieldDescriptionId } from "../../components/Field";
 import { ModelSelector } from "../../components/ModelSelector";
@@ -71,7 +72,9 @@ export function GatewayForm({ config, fetchModels, onSubmit, onCancel, submittin
 
   const dirty =
     typedCredentialKeys.length > 0 || JSON.stringify(form.values) !== JSON.stringify(initialValues);
-  useUnsavedChangesWarning(dirty);
+  // A save in flight suspends the guard so its success redirect is not held.
+  const unsavedChanges = useUnsavedChangesWarning(dirty, { suspendedRef: submitInFlight });
+  const discardSubject = form.values.name.trim() || config?.name;
 
   const expectedCredentialKeys = content.credentialKeys[form.values.providerType];
   const unexpectedCredentialKeys =
@@ -282,6 +285,17 @@ export function GatewayForm({ config, fetchModels, onSubmit, onCancel, submittin
           {content.cancelLabel}
         </button>
       </div>
+
+      {unsavedChanges.blocked ? (
+        <ConfirmDialog
+          title={content.discardTitle}
+          description={content.discardDescription(discardSubject)}
+          cancelLabel={content.discardKeepEditingLabel}
+          confirmLabel={content.discardConfirmLabel}
+          onConfirm={unsavedChanges.discard}
+          onCancel={unsavedChanges.keepEditing}
+        />
+      ) : null}
     </form>
   );
 }

@@ -56,6 +56,11 @@ export const gatewayFormContent = {
   credentialRowIncomplete: "Enter both a key and a value, or clear the row.",
   credentialKeyDuplicate: "Each key can be used once. Rename or remove the repeated row.",
   loadingConfig: "Loading gateway",
+  discardTitle: "Discard changes?",
+  discardDescription: (gatewayName: string | undefined) =>
+    `You have unsaved changes to ${gatewayName ?? "this gateway"}.`,
+  discardKeepEditingLabel: "Keep editing",
+  discardConfirmLabel: "Discard",
   validation: {
     nameRequired: "Name is required.",
     modelRequired: "Model is required.",

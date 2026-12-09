@@ -1,8 +1,8 @@
 import { render } from "@testing-library/react";
-import { MemoryRouter } from "react-router-dom";
+import { createMemoryRouter, RouterProvider } from "react-router-dom";
 import { vi } from "vitest";
 
-import { App } from "../App";
+import { appRoutes } from "../App";
 import type {
   GatewayConfiguration,
   ModelInfo,
@@ -223,10 +223,11 @@ export function installFetchStub(options: StubOptions = {}) {
   };
 }
 
+/**
+ * Renders the real route tree in a memory data router (useBlocker needs one).
+ * The returned `router` exposes the current location for assertions.
+ */
 export function renderApp(initialPath: string) {
-  return render(
-    <MemoryRouter initialEntries={[initialPath]}>
-      <App />
-    </MemoryRouter>,
-  );
+  const router = createMemoryRouter(appRoutes, { initialEntries: [initialPath] });
+  return { ...render(<RouterProvider router={router} />), router };
 }

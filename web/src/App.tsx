@@ -1,4 +1,4 @@
-import { NavLink, Route, Routes } from "react-router-dom";
+import { NavLink, Outlet, type RouteObject } from "react-router-dom";
 
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { content } from "./content";
@@ -9,6 +9,7 @@ import { GatewayNewPage } from "./pages/GatewayNewPage";
 import { HistoryPage } from "./pages/HistoryPage";
 import { PlaygroundPage } from "./pages/PlaygroundPage";
 
+/** App shell: skip link, header navigation and the routed main region. */
 export function App() {
   return (
     <div className="app-shell">
@@ -28,16 +29,28 @@ export function App() {
       </header>
       <main id="main-content" className="app-main" tabIndex={-1}>
         <ErrorBoundary>
-          <Routes>
-            <Route path="/" element={<DashboardPage />} />
-            <Route path="/gateways" element={<GatewayListPage />} />
-            <Route path="/gateways/new" element={<GatewayNewPage />} />
-            <Route path="/gateways/:id/edit" element={<GatewayEditPage />} />
-            <Route path="/history" element={<HistoryPage />} />
-            <Route path="/playground" element={<PlaygroundPage />} />
-          </Routes>
+          <Outlet />
         </ErrorBoundary>
       </main>
     </div>
   );
 }
+
+/**
+ * Route tree for the data router. Unknown paths keep the shell with an empty
+ * main region, as the previous <Routes> table did.
+ */
+export const appRoutes: RouteObject[] = [
+  {
+    element: <App />,
+    children: [
+      { path: "/", element: <DashboardPage /> },
+      { path: "/gateways", element: <GatewayListPage /> },
+      { path: "/gateways/new", element: <GatewayNewPage /> },
+      { path: "/gateways/:id/edit", element: <GatewayEditPage /> },
+      { path: "/history", element: <HistoryPage /> },
+      { path: "/playground", element: <PlaygroundPage /> },
+      { path: "*", element: null },
+    ],
+  },
+];

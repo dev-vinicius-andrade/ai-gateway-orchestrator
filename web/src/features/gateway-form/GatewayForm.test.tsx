@@ -1,11 +1,12 @@
 import { useState } from "react";
 
-import { render, screen, waitFor } from "@testing-library/react";
+import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ApiError } from "../../api/client";
 import type { GatewayConfiguration, ModelInfo, ProviderType } from "../../api/types";
+import { renderInDataRouter } from "../../testing/renderInDataRouter";
 import { GatewayForm, type GatewayFormPayload } from "./GatewayForm";
 
 const listModelsMock = vi.hoisted(() => vi.fn());
@@ -74,7 +75,7 @@ describe("GatewayForm (create)", () => {
   it("submits the full create request including credentials and providerType", async () => {
     const user = userEvent.setup();
     const onSubmit = vi.fn().mockResolvedValue(undefined);
-    render(<Harness onSubmit={onSubmit} />);
+    renderInDataRouter(<Harness onSubmit={onSubmit} />);
 
     await waitForModels();
     await user.type(screen.getByLabelText("Name"), "My gateway");
@@ -104,7 +105,7 @@ describe("GatewayForm (create)", () => {
   it("shows validation errors and does not submit when fields are missing", async () => {
     const user = userEvent.setup();
     const onSubmit = vi.fn().mockResolvedValue(undefined);
-    render(<Harness onSubmit={onSubmit} />);
+    renderInDataRouter(<Harness onSubmit={onSubmit} />);
 
     await user.click(screen.getByRole("button", { name: "Create gateway" }));
 
@@ -115,7 +116,7 @@ describe("GatewayForm (create)", () => {
 
   it("disables ultra mode for a model that does not support it", async () => {
     const user = userEvent.setup();
-    render(<Harness onSubmit={vi.fn()} />);
+    renderInDataRouter(<Harness onSubmit={vi.fn()} />);
 
     await waitForModels();
     await user.selectOptions(screen.getByRole("combobox", { name: "Model" }), "model-b");
@@ -127,7 +128,7 @@ describe("GatewayForm (create)", () => {
 
   it("leaves ultra mode free when the model list falls back to manual entry", async () => {
     listModelsMock.mockRejectedValue(new Error("down"));
-    render(<Harness onSubmit={vi.fn()} />);
+    renderInDataRouter(<Harness onSubmit={vi.fn()} />);
 
     const toggle = await screen.findByRole("checkbox", { name: "Ultra mode" });
     expect(toggle).toBeEnabled();
@@ -141,7 +142,7 @@ describe("GatewayForm (create)", () => {
         errors: { Priority: ["Priority must be at least 1."] },
       }),
     );
-    render(<Harness onSubmit={onSubmit} />);
+    renderInDataRouter(<Harness onSubmit={onSubmit} />);
 
     await fillValidCreateForm(user);
     await user.click(screen.getByRole("button", { name: "Create gateway" }));
@@ -152,7 +153,7 @@ describe("GatewayForm (create)", () => {
 
 describe("GatewayForm (edit)", () => {
   it("renders providerType read-only and prefills fields from the config", () => {
-    render(<Harness config={config} onSubmit={vi.fn()} />);
+    renderInDataRouter(<Harness config={config} onSubmit={vi.fn()} />);
 
     const provider = screen.getByLabelText("Provider type") as HTMLSelectElement;
     expect(provider).toBeDisabled();
@@ -162,7 +163,7 @@ describe("GatewayForm (edit)", () => {
   });
 
   it("shows the write-only credentials note and starts empty", () => {
-    render(<Harness config={config} onSubmit={vi.fn()} />);
+    renderInDataRouter(<Harness config={config} onSubmit={vi.fn()} />);
 
     expect(screen.getByText(/Stored credentials are never displayed/)).toBeInTheDocument();
     expect(screen.getByLabelText("Key")).toHaveValue("");
@@ -171,7 +172,7 @@ describe("GatewayForm (edit)", () => {
   it("PUTs only the changed fields and omits credentials untouched", async () => {
     const user = userEvent.setup();
     const onSubmit = vi.fn().mockResolvedValue(undefined);
-    render(<Harness config={config} onSubmit={onSubmit} />);
+    renderInDataRouter(<Harness config={config} onSubmit={onSubmit} />);
 
     await waitForModels();
     await user.clear(screen.getByLabelText("Priority"));
@@ -188,7 +189,7 @@ describe("GatewayForm (edit)", () => {
   it("includes credentials in the update only when new values were entered", async () => {
     const user = userEvent.setup();
     const onSubmit = vi.fn().mockResolvedValue(undefined);
-    render(<Harness config={config} onSubmit={onSubmit} />);
+    renderInDataRouter(<Harness config={config} onSubmit={onSubmit} />);
 
     await waitForModels();
     await user.type(screen.getByLabelText("Key"), "apiKey");
@@ -207,7 +208,7 @@ describe("GatewayForm (edit)", () => {
     const onSubmit = vi.fn().mockRejectedValue(
       new ApiError(409, { title: "Conflict", detail: "Name already exists" }),
     );
-    render(<Harness config={config} onSubmit={onSubmit} />);
+    renderInDataRouter(<Harness config={config} onSubmit={onSubmit} />);
 
     await waitForModels();
     await user.click(screen.getByRole("button", { name: "Save gateway" }));

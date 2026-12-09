@@ -1,13 +1,43 @@
-import { useEffect } from "react";
+import { useCallback, useEffect, type RefObject } from "react";
+import { useBlocker, type BlockerFunction } from "react-router-dom";
+
+export interface UnsavedChangesGuard {
+  /** True while an in-app navigation waits for the user's decision. */
+  blocked: boolean;
+  /** Continues the blocked navigation, dropping the unsaved changes. */
+  discard(): void;
+  /** Cancels the blocked navigation and stays on the form. */
+  keepEditing(): void;
+}
+
+export interface UnsavedChangesOptions {
+  /**
+   * While `current` is true navigation is never blocked, e.g. during a save
+   * whose success handler redirects away from the form.
+   */
+  suspendedRef?: RefObject<boolean>;
+}
 
 /**
- * Asks the browser to confirm a reload, tab close or external navigation
- * while `active`. In-app navigation is not covered: the app mounts a
- * <BrowserRouter>, and react-router's useBlocker needs a data router.
+ * Guards unsaved changes while `dirty`: in-app navigation to another path
+ * is held until the user discards or keeps editing (needs a data router),
+ * and the browser confirms a reload, tab close or external navigation.
  */
-export function useUnsavedChangesWarning(active: boolean): void {
+export function useUnsavedChangesWarning(
+  dirty: boolean,
+  { suspendedRef }: UnsavedChangesOptions = {},
+): UnsavedChangesGuard {
+  const shouldBlock = useCallback<BlockerFunction>(
+    ({ currentLocation, nextLocation }) =>
+      dirty &&
+      suspendedRef?.current !== true &&
+      currentLocation.pathname !== nextLocation.pathname,
+    [dirty, suspendedRef],
+  );
+  const blocker = useBlocker(shouldBlock);
+
   useEffect(() => {
-    if (!active) return;
+    if (!dirty) return;
     function handleBeforeUnload(event: BeforeUnloadEvent) {
       event.preventDefault();
       // Legacy browsers only show the prompt when returnValue is set.
@@ -15,5 +45,11 @@ export function useUnsavedChangesWarning(active: boolean): void {
     }
     window.addEventListener("beforeunload", handleBeforeUnload);
     return () => window.removeEventListener("beforeunload", handleBeforeUnload);
-  }, [active]);
+  }, [dirty]);
+
+  return {
+    blocked: blocker.state === "blocked",
+    discard: () => blocker.proceed?.(),
+    keepEditing: () => blocker.reset?.(),
+  };
 }

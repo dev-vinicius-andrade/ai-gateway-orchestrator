@@ -1,17 +1,8 @@
-import { render, screen } from "@testing-library/react";
+import { screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter } from "react-router-dom";
 import { describe, expect, it } from "vitest";
 
-import { App } from "./App";
-
-function renderApp(initialPath: string) {
-  return render(
-    <MemoryRouter initialEntries={[initialPath]}>
-      <App />
-    </MemoryRouter>,
-  );
-}
+import { renderApp } from "./testing/appHarness";
 
 describe("App", () => {
   it("shows the app title and primary navigation", () => {
