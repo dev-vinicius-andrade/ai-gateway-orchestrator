@@ -40,7 +40,7 @@ public sealed class PromptsEndpointTests
             return new GatewayResponse("4", "model-primary", 7);
         });
         factory.UseConfigurations(GatewayApiFactory.CreateConfiguration("primary", 1, "model-primary", FirstCredentials));
-        using var client = factory.CreateClient();
+        using var client = factory.CreateAuthenticatedClient();
 
         using var response = await client.PostAsJsonAsync(Route, ValidRequest);
 
@@ -72,7 +72,7 @@ public sealed class PromptsEndpointTests
         factory.UseConfigurations(
             GatewayApiFactory.CreateConfiguration("primary", 1, "model-primary", FirstCredentials),
             GatewayApiFactory.CreateConfiguration("secondary", 2, "model-secondary", SecondCredentials));
-        using var client = factory.CreateClient();
+        using var client = factory.CreateAuthenticatedClient();
 
         using var response = await client.PostAsJsonAsync(Route, ValidRequest);
 
@@ -100,7 +100,7 @@ public sealed class PromptsEndpointTests
         factory.UseConfigurations(
             GatewayApiFactory.CreateConfiguration("primary", 1, "model-primary", FirstCredentials),
             GatewayApiFactory.CreateConfiguration("secondary", 2, "model-secondary", SecondCredentials));
-        using var client = factory.CreateClient();
+        using var client = factory.CreateAuthenticatedClient();
 
         using var response = await client.PostAsJsonAsync(Route, ValidRequest);
 
@@ -116,7 +116,7 @@ public sealed class PromptsEndpointTests
         using var factory = new GatewayApiFactory();
         factory.AddProvider("primary");
         factory.UseConfigurations();
-        using var client = factory.CreateClient();
+        using var client = factory.CreateAuthenticatedClient();
 
         using var response = await client.PostAsJsonAsync(Route, ValidRequest);
 
@@ -139,7 +139,7 @@ public sealed class PromptsEndpointTests
         using var factory = new GatewayApiFactory();
         var provider = factory.AddProvider("primary");
         factory.UseConfigurations(GatewayApiFactory.CreateConfiguration("primary", 1, "model-primary", FirstCredentials));
-        using var client = factory.CreateClient();
+        using var client = factory.CreateAuthenticatedClient();
 
         using var response = await client.PostAsync(Route, new StringContent(json, Encoding.UTF8, "application/json"));
 
@@ -152,7 +152,7 @@ public sealed class PromptsEndpointTests
     public async Task Post_EmptyBody_Returns400ProblemDetails()
     {
         using var factory = new GatewayApiFactory();
-        using var client = factory.CreateClient();
+        using var client = factory.CreateAuthenticatedClient();
 
         using var response = await client.PostAsync(Route, new StringContent("", Encoding.UTF8, "application/json"));
 

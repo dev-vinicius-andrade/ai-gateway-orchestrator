@@ -1,12 +1,15 @@
-using System.Text.Json;
 using AiGatewayOrchestrator.Domain.Entities;
 using AiGatewayOrchestrator.Domain.ValueObjects;
 
 namespace AiGatewayOrchestrator.Infrastructure.Persistence;
 
-internal static class GatewayConfigurationMapping
+/// <summary>
+/// Maps between the domain aggregate and its storage row. Credentials are encrypted on the
+/// way in and decrypted on the way out by the injected <see cref="GatewayCredentialsProtector"/>.
+/// </summary>
+internal sealed class GatewayConfigurationMapping(GatewayCredentialsProtector credentialsProtector)
 {
-    public static GatewayConfiguration ToDomain(this GatewayConfigurationEntity entity) =>
+    public GatewayConfiguration ToDomain(GatewayConfigurationEntity entity) =>
         GatewayConfiguration.Rehydrate(
             entity.Id,
             entity.Name,
@@ -15,12 +18,11 @@ internal static class GatewayConfigurationMapping
             entity.ModelId,
             EffortLevel.From(entity.EffortLevel),
             entity.UltraMode,
-            JsonSerializer.Deserialize<IReadOnlyDictionary<string, string>>(entity.CredentialsJson)
-                ?? new Dictionary<string, string>(),
+            credentialsProtector.Unprotect(entity.Id, entity.CredentialsJson),
             entity.CreatedAt,
             entity.UpdatedAt);
 
-    public static GatewayConfigurationEntity FromDomain(this GatewayConfiguration configuration) =>
+    public GatewayConfigurationEntity ToEntity(GatewayConfiguration configuration) =>
         new()
         {
             Id = configuration.Id,
@@ -30,8 +32,11 @@ internal static class GatewayConfigurationMapping
             ModelId = configuration.ModelId,
             EffortLevel = configuration.EffortLevel.Value,
             UltraMode = configuration.UltraMode,
-            CredentialsJson = JsonSerializer.Serialize(configuration.Credentials),
+            CredentialsJson = ProtectCredentials(configuration),
             CreatedAt = configuration.CreatedAt,
             UpdatedAt = configuration.UpdatedAt,
         };
+
+    public string ProtectCredentials(GatewayConfiguration configuration) =>
+        credentialsProtector.Protect(configuration.Credentials);
 }

@@ -5,7 +5,9 @@ using Microsoft.EntityFrameworkCore;
 
 namespace AiGatewayOrchestrator.Infrastructure.Persistence;
 
-internal sealed class PostgresGatewayConfigurationRepository(GatewayDbContext context) : IGatewayConfigurationRepository
+internal sealed class PostgresGatewayConfigurationRepository(
+    GatewayDbContext context,
+    GatewayConfigurationMapping mapping) : IGatewayConfigurationRepository
 {
     public async Task<GatewayConfiguration?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default)
     {
@@ -13,7 +15,7 @@ internal sealed class PostgresGatewayConfigurationRepository(GatewayDbContext co
             .AsNoTracking()
             .FirstOrDefaultAsync(e => e.Id == id, cancellationToken);
 
-        return entity?.ToDomain();
+        return entity is null ? null : mapping.ToDomain(entity);
     }
 
     public async Task<IReadOnlyList<GatewayConfiguration>> GetAllOrderedByPriorityAsync(CancellationToken cancellationToken = default)
@@ -23,12 +25,12 @@ internal sealed class PostgresGatewayConfigurationRepository(GatewayDbContext co
             .OrderBy(e => e.Priority)
             .ToListAsync(cancellationToken);
 
-        return entities.Select(e => e.ToDomain()).ToList();
+        return entities.Select(mapping.ToDomain).ToList();
     }
 
     public async Task<GatewayConfiguration> AddAsync(GatewayConfiguration configuration, CancellationToken cancellationToken = default)
     {
-        var entity = configuration.FromDomain();
+        var entity = mapping.ToEntity(configuration);
         context.GatewayConfigurations.Add(entity);
         await context.SaveChangesAsync(cancellationToken);
 
@@ -47,7 +49,7 @@ internal sealed class PostgresGatewayConfigurationRepository(GatewayDbContext co
         entity.ModelId = configuration.ModelId;
         entity.EffortLevel = configuration.EffortLevel.Value;
         entity.UltraMode = configuration.UltraMode;
-        entity.CredentialsJson = System.Text.Json.JsonSerializer.Serialize(configuration.Credentials);
+        entity.CredentialsJson = mapping.ProtectCredentials(configuration);
         entity.UpdatedAt = configuration.UpdatedAt;
 
         await context.SaveChangesAsync(cancellationToken);

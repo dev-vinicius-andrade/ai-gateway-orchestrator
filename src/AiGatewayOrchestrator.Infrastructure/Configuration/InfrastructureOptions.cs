@@ -31,3 +31,20 @@ public sealed class SummarizationOptions
 }
 
 public sealed record SummarizationSettings(string BaseUrl, string ApiKey, string Model);
+
+public sealed class DatabaseOptions
+{
+    public const string SectionName = "Database";
+
+    /// <summary>Apply pending EF Core migrations before the API starts serving requests.</summary>
+    public bool MigrateOnStartup { get; set; } = true;
+}
+
+public sealed class DataProtectionKeyStorageOptions
+{
+    public const string SectionName = "DataProtection";
+
+    /// <summary>Directory holding the Data Protection key ring. When unset the framework
+    /// default location is used. Losing these keys makes stored credentials unreadable.</summary>
+    public string? KeysPath { get; set; }
+}

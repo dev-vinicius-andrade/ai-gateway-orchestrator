@@ -2,6 +2,7 @@ using AiGatewayOrchestrator.Domain.Entities;
 using AiGatewayOrchestrator.Domain.Exceptions;
 using AiGatewayOrchestrator.Domain.ValueObjects;
 using AiGatewayOrchestrator.Infrastructure.Persistence;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 
@@ -25,7 +26,9 @@ public sealed class PostgresGatewayConfigurationRepositoryTests : IDisposable
         _context = new GatewayDbContext(options);
         _context.Database.EnsureCreated();
 
-        _repository = new PostgresGatewayConfigurationRepository(_context);
+        var mapping = new GatewayConfigurationMapping(
+            new GatewayCredentialsProtector(new EphemeralDataProtectionProvider()));
+        _repository = new PostgresGatewayConfigurationRepository(_context, mapping);
     }
 
     public void Dispose()
