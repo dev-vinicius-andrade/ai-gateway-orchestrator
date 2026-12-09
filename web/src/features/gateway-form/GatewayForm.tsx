@@ -9,7 +9,7 @@ import { Toggle } from "../../components/Toggle";
 import { useGatewayForm } from "../../hooks/useGatewayForm";
 import { useModelInfos } from "../../hooks/useModelInfos";
 import { gatewayFormContent as content } from "./content";
-import { EFFORT_LEVELS, PROVIDER_TYPES, valuesFromConfig, type GatewayFormErrors } from "./validation";
+import { EFFORT_LEVELS, PROVIDER_TYPES, credentialRowsError, valuesFromConfig, type GatewayFormErrors } from "./validation";
 import "./GatewayForm.css";
 
 export type GatewayFormPayload =
@@ -49,6 +49,11 @@ export function GatewayForm({ config, fetchModels, onSubmit, onCancel, submittin
   const [problem, setProblem] = useState<ProblemDetails>({});
   const [actionError, setActionError] = useState<string | undefined>();
   const [incompleteCredentialRows, setIncompleteCredentialRows] = useState(0);
+  const [duplicateCredentialKeys, setDuplicateCredentialKeys] = useState(0);
+  const credentialsError = credentialRowsError({
+    incomplete: incompleteCredentialRows,
+    duplicateKeys: duplicateCredentialKeys,
+  });
 
   const supportsUltra = models.some(
     (model) => model.id === form.values.modelId && model.supportsUltraMode,
@@ -59,6 +64,9 @@ export function GatewayForm({ config, fetchModels, onSubmit, onCancel, submittin
 
   const handleIncompleteCountChange = useCallback((count: number) => {
     setIncompleteCredentialRows(count);
+  }, []);
+  const handleDuplicateCountChange = useCallback((count: number) => {
+    setDuplicateCredentialKeys(count);
   }, []);
 
   function fieldError(field: keyof GatewayFormErrors): string | undefined {
@@ -71,9 +79,9 @@ export function GatewayForm({ config, fetchModels, onSubmit, onCancel, submittin
     setActionError(undefined);
     const errors = form.validate();
     if (Object.keys(errors).length > 0) return;
-    // An incomplete credential row blocks submit: the payload must never
-    // silently omit a half-entered credential replacement.
-    if (incompleteCredentialRows > 0) return;
+    // An incomplete or duplicate-key credential row blocks submit: the payload
+    // must never silently omit or overwrite a credential replacement.
+    if (credentialsError !== undefined) return;
     try {
       await onSubmit(
         config
@@ -112,7 +120,6 @@ export function GatewayForm({ config, fetchModels, onSubmit, onCancel, submittin
     </Field>
   );
 
-  const credentialsIncomplete = incompleteCredentialRows > 0;
   // Manual model entry shows when the provider offers no list to pick from.
   const manualModelEntry = !modelsLoading && models.length === 0;
 
@@ -194,12 +201,13 @@ export function GatewayForm({ config, fetchModels, onSubmit, onCancel, submittin
         label={content.credentialsLabel}
         htmlFor="credentials-add-button"
         hint={config ? content.credentialsEmptyNote : undefined}
-        error={credentialsIncomplete ? content.credentialRowIncomplete : undefined}
+        error={credentialsError}
       >
         <CredentialsEditor
           value={form.values.credentials}
           onChange={(value) => form.setField("credentials", value)}
           onIncompleteCountChange={handleIncompleteCountChange}
+          onDuplicateCountChange={handleDuplicateCountChange}
         />
       </Field>
 
@@ -207,7 +215,7 @@ export function GatewayForm({ config, fetchModels, onSubmit, onCancel, submittin
         <button
           type="submit"
           className="button button--primary"
-          disabled={submitting || credentialsIncomplete}
+          disabled={submitting || credentialsError !== undefined}
         >
           {submitting ? content.savingLabel : config ? content.saveLabel : content.createLabel}
         </button>

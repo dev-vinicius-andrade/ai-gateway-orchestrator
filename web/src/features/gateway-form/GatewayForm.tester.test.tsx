@@ -144,6 +144,59 @@ describe("GatewayForm tester: credentials write-only guarantees", () => {
     expect(onSubmit).not.toHaveBeenCalled();
   });
 
+  it("a repeated credential key blocks submit with a row error until it is renamed", async () => {
+    const user = userEvent.setup();
+    const onSubmit = vi.fn().mockResolvedValue(undefined);
+    render(<Harness config={config} onSubmit={onSubmit} />);
+
+    await waitForModels();
+    await user.click(screen.getByRole("button", { name: "Add credential" }));
+    const keys = screen.getAllByLabelText("Key");
+    const values = screen.getAllByLabelText("Value");
+    await user.type(keys[0], "apiKey");
+    await user.type(values[0], "first");
+    await user.type(keys[1], "apiKey ");
+    await user.type(values[1], "second");
+
+    expect(
+      screen.getByText("Each key can be used once. Rename or remove the repeated row."),
+    ).toBeInTheDocument();
+    const save = screen.getByRole("button", { name: "Save gateway" });
+    expect(save).toBeDisabled();
+    await user.click(save);
+    expect(onSubmit).not.toHaveBeenCalled();
+
+    await user.clear(keys[1]);
+    await user.type(keys[1], "orgId");
+    expect(
+      screen.queryByText("Each key can be used once. Rename or remove the repeated row."),
+    ).not.toBeInTheDocument();
+    await user.click(save);
+
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
+    const request = onSubmit.mock.calls[0][0].request as Record<string, unknown>;
+    expect(request.credentials).toEqual({ apiKey: "first", orgId: "second" });
+  });
+
+  it("removing the repeated row clears the duplicate error", async () => {
+    const user = userEvent.setup();
+    const onSubmit = vi.fn().mockResolvedValue(undefined);
+    render(<Harness config={config} onSubmit={onSubmit} />);
+
+    await waitForModels();
+    await user.click(screen.getByRole("button", { name: "Add credential" }));
+    const keys = screen.getAllByLabelText("Key");
+    const values = screen.getAllByLabelText("Value");
+    await user.type(keys[0], "apiKey");
+    await user.type(values[0], "first");
+    await user.type(keys[1], "apiKey");
+    await user.type(values[1], "second");
+    expect(screen.getByRole("button", { name: "Save gateway" })).toBeDisabled();
+
+    await user.click(screen.getAllByRole("button", { name: "Remove" })[1]);
+    expect(screen.getByRole("button", { name: "Save gateway" })).toBeEnabled();
+  });
+
   it("unicode, emoji, HTML, SQL and traversal in credential keys/values travel as plain text", async () => {
     const user = userEvent.setup();
     const onSubmit = vi.fn().mockResolvedValue(undefined);

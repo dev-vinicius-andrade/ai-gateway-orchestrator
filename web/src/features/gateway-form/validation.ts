@@ -56,6 +56,21 @@ export function valuesFromConfig(config: {
   };
 }
 
+export interface CredentialRowIssues {
+  incomplete: number;
+  duplicateKeys: number;
+}
+
+/**
+ * Error for the credentials editor, or undefined when every row can travel.
+ * Any issue blocks submit; incomplete rows are reported first.
+ */
+export function credentialRowsError(issues: CredentialRowIssues): string | undefined {
+  if (issues.incomplete > 0) return content.credentialRowIncomplete;
+  if (issues.duplicateKeys > 0) return content.credentialKeyDuplicate;
+  return undefined;
+}
+
 export function validateGatewayForm(values: GatewayFormValues): GatewayFormErrors {
   const errors: GatewayFormErrors = {};
 

@@ -37,6 +37,7 @@ export const gatewayFormContent = {
   savingLabel: "Saving…",
   networkError: "Could not reach the server. Check your connection and try again.",
   credentialRowIncomplete: "Enter both a key and a value, or clear the row.",
+  credentialKeyDuplicate: "Each key can be used once. Rename or remove the repeated row.",
   loadingConfig: "Loading gateway",
   validation: {
     nameRequired: "Name is required.",

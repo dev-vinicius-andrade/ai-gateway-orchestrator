@@ -4,6 +4,8 @@ import type {
   GatewayRoutingStatus,
   ModelInfo,
   ProblemDetails,
+  PromptRequest,
+  PromptResponse,
   ProviderType,
   RoutingHistoryEntry,
   UpdateGatewayConfigurationRequest,
@@ -75,6 +77,16 @@ function isRoutingHistoryEntryLike(value: unknown): boolean {
     typeof candidate.durationMs === "number" &&
     Array.isArray(candidate.attempts) &&
     candidate.attempts.every(isRoutingAttemptLike)
+  );
+}
+
+function isPromptResponseLike(value: unknown): boolean {
+  if (value === null || typeof value !== "object") return false;
+  const candidate = value as Record<string, unknown>;
+  return (
+    typeof candidate.content === "string" &&
+    typeof candidate.modelUsed === "string" &&
+    typeof candidate.tokensUsed === "number"
   );
 }
 
@@ -193,6 +205,19 @@ export class HttpApiClient {
       );
     }
     return body as RoutingHistoryEntry[];
+  }
+
+  /**
+   * Routes a conversation through the gateway priority chain. 400 (invalid
+   * messages), 502 (every gateway failed) and 503 (no gateway configured)
+   * surface as ApiError carrying the server's ProblemDetails.
+   */
+  async sendPrompt(req: PromptRequest): Promise<PromptResponse> {
+    const { status, body } = await requestRaw(`${BASE}/prompts`, json("POST", req));
+    if (!isPromptResponseLike(body)) {
+      throw malformedResponse(status, "POST /api/prompts", "a prompt response");
+    }
+    return body as PromptResponse;
   }
 }
 

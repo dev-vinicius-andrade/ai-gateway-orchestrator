@@ -5,6 +5,7 @@ import type {
   CreateGatewayConfigurationRequest,
   GatewayConfiguration,
   GatewayRoutingStatus,
+  PromptRequest,
 } from "./types";
 
 const gateway: GatewayConfiguration = {
@@ -265,5 +266,78 @@ describe("HttpApiClient", () => {
     const error = await client.getGatewayConfiguration("gw-1").catch((e: unknown) => e);
     expect(error).toBeInstanceOf(ApiError);
     expect((error as ApiError).message).toContain("gateway configuration");
+  });
+
+  describe("sendPrompt", () => {
+    const promptRequest: PromptRequest = {
+      messages: [
+        { role: "system", content: "Be brief." },
+        { role: "user", content: "Hello" },
+      ],
+    };
+
+    it("posts the messages and returns the routed reply", async () => {
+      const reply = { content: "Hi!", modelUsed: "claude-fable-5-2", tokensUsed: 42 };
+      const fetchMock = vi.fn().mockResolvedValue(jsonResponse(reply));
+      vi.stubGlobal("fetch", fetchMock);
+
+      await expect(client.sendPrompt(promptRequest)).resolves.toEqual(reply);
+      const [url, init] = fetchMock.mock.calls[0];
+      expect(url).toBe("/api/prompts");
+      expect(init.method).toBe("POST");
+      expect(new Headers(init.headers).get("Content-Type")).toBe("application/json");
+      expect(JSON.parse(init.body)).toEqual(promptRequest);
+    });
+
+    it.each([
+      [400, "Invalid prompt", "At least one message is required."],
+      [502, "All gateways failed", "Every configured gateway failed to answer."],
+      [503, "No gateway available", "No gateway is configured."],
+    ])("surfaces a %i ProblemDetails as ApiError", async (status, title, detail) => {
+      const fetchMock = vi
+        .fn()
+        .mockResolvedValue(problemResponse({ status, title, detail }, status));
+      vi.stubGlobal("fetch", fetchMock);
+
+      const error = await client.sendPrompt(promptRequest).catch((e: unknown) => e);
+      expect(error).toBeInstanceOf(ApiError);
+      const apiError = error as ApiError;
+      expect(apiError.status).toBe(status);
+      expect(apiError.problem).toEqual({ status, title, detail });
+      expect(apiError.message).toBe(detail);
+    });
+
+    it("uses the first validation error as the message for a 400 with errors", async () => {
+      const fetchMock = vi.fn().mockResolvedValue(
+        problemResponse(
+          {
+            status: 400,
+            title: "One or more validation errors occurred.",
+            errors: { "Messages[0].Role": ["Role must be system, user or assistant."] },
+          },
+          400,
+        ),
+      );
+      vi.stubGlobal("fetch", fetchMock);
+
+      const error = await client.sendPrompt(promptRequest).catch((e: unknown) => e);
+      expect((error as ApiError).message).toBe("Role must be system, user or assistant.");
+    });
+
+    it.each([
+      ["a non-object", "plain text"],
+      ["a missing content", { modelUsed: "m", tokensUsed: 1 }],
+      ["a non-numeric tokensUsed", { content: "Hi", modelUsed: "m", tokensUsed: "1" }],
+    ])("rejects %s payload as a malformed response", async (_label, payload) => {
+      const fetchMock = vi.fn().mockResolvedValue(jsonResponse(payload));
+      vi.stubGlobal("fetch", fetchMock);
+
+      const error = await client.sendPrompt(promptRequest).catch((e: unknown) => e);
+      expect(error).toBeInstanceOf(ApiError);
+      const apiError = error as ApiError;
+      expect(apiError.status).toBe(200);
+      expect(apiError.problem.title).toBe("Malformed response");
+      expect(apiError.message).toContain("POST /api/prompts");
+    });
   });
 });

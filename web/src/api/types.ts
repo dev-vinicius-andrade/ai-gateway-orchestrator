@@ -76,6 +76,25 @@ export interface UpdateGatewayConfigurationRequest {
   credentials?: Credentials;
 }
 
+export type PromptRole = "system" | "user" | "assistant";
+
+export interface PromptMessage {
+  role: PromptRole;
+  content: string;
+}
+
+/** POST /api/prompts body. */
+export interface PromptRequest {
+  messages: PromptMessage[];
+}
+
+/** POST /api/prompts 200 response; 400 / 502 / 503 arrive as ProblemDetails. */
+export interface PromptResponse {
+  content: string;
+  modelUsed: string;
+  tokensUsed: number;
+}
+
 export interface ProblemDetails {
   status?: number;
   title?: string;

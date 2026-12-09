@@ -52,6 +52,40 @@ describe("CredentialsEditor", () => {
     expect(onChange).toHaveBeenLastCalledWith({});
   });
 
+  it("flags only the later rows that repeat a trimmed key and reports their count", async () => {
+    const user = userEvent.setup();
+    const onDuplicateCountChange = vi.fn();
+    render(
+      <CredentialsEditor
+        value={{}}
+        onChange={() => {}}
+        onDuplicateCountChange={onDuplicateCountChange}
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: "Add credential" }));
+    await user.click(screen.getByRole("button", { name: "Add credential" }));
+    const keys = screen.getAllByLabelText("Key");
+    const values = screen.getAllByLabelText("Value");
+    await user.type(keys[0], "apiKey");
+    await user.type(values[0], "one");
+    await user.type(keys[1], "  apiKey ");
+    await user.type(values[1], "two");
+    await user.type(keys[2], "apikey");
+    await user.type(values[2], "three");
+
+    expect(keys[0]).not.toHaveAttribute("aria-invalid");
+    expect(keys[1]).toHaveAttribute("aria-invalid", "true");
+    // Matching is exact: a different case is a different key.
+    expect(keys[2]).not.toHaveAttribute("aria-invalid");
+    expect(onDuplicateCountChange).toHaveBeenLastCalledWith(1);
+
+    await user.clear(keys[1]);
+    await user.type(keys[1], "orgId");
+    expect(keys[1]).not.toHaveAttribute("aria-invalid");
+    expect(onDuplicateCountChange).toHaveBeenLastCalledWith(0);
+  });
+
   it("masks credential values", () => {
     render(<CredentialsEditor value={{}} onChange={() => {}} />);
 
