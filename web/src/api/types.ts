@@ -28,6 +28,12 @@ export interface GatewayRoutingStatus {
   providerType: string;
   status: RoutingStatus;
   checkedAt: string | null;
+  /**
+   * Short safe reason when not reachable (e.g. "HTTP 401: credentials
+   * rejected"); null when reachable. Older backends omit the field; the
+   * client normalizes that to null.
+   */
+  detail: string | null;
 }
 
 export type RoutingOutcome = "succeeded" | "failed";

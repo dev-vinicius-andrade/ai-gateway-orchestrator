@@ -21,6 +21,18 @@ export interface StubOptions {
   models?: ModelInfo[];
   /** Status returned by GET /api/models/{providerType}. */
   modelsStatus?: number;
+  /**
+   * 200 body of GET /api/gateway-configurations/{id}/models. When omitted
+   * the endpoint answers 404 like an unknown route.
+   */
+  gatewayModels?: ModelInfo[];
+  /** Error status of GET /api/gateway-configurations/{id}/models (ProblemDetails). */
+  gatewayModelsStatus?: number;
+  /**
+   * Raw 200 body of GET /api/gateway-configurations/{id}/status, keyed by
+   * gateway id. Ids without an entry answer 404 (probe fails -> Unknown).
+   */
+  routingStatuses?: Record<string, unknown>;
   /** Status returned by POST /api/gateway-configurations. */
   postStatus?: number;
   postProblem?: unknown;
@@ -101,6 +113,31 @@ export function installFetchStub(options: StubOptions = {}) {
         store.set(config.id, config);
         return jsonResponse(201, config);
       }
+    }
+
+    const gatewayModelsMatch = url.match(/^\/api\/gateway-configurations\/([^/]+)\/models$/);
+    if (gatewayModelsMatch && method === "GET") {
+      const id = decodeURIComponent(gatewayModelsMatch[1]);
+      if (options.gatewayModelsStatus !== undefined) {
+        return jsonResponse(options.gatewayModelsStatus, {
+          status: options.gatewayModelsStatus,
+          title: options.gatewayModelsStatus === 404 ? "Not Found" : "Bad Gateway",
+          detail: `Listing models for gateway ${id} failed`,
+        });
+      }
+      if (options.gatewayModels !== undefined && store.has(id)) {
+        return jsonResponse(200, options.gatewayModels);
+      }
+      return jsonResponse(404, { status: 404, title: "Not Found" });
+    }
+
+    const statusMatch = url.match(/^\/api\/gateway-configurations\/([^/]+)\/status$/);
+    if (statusMatch && method === "GET") {
+      const id = decodeURIComponent(statusMatch[1]);
+      const statusBody = options.routingStatuses?.[id];
+      return statusBody === undefined
+        ? jsonResponse(404, { status: 404, title: "Not Found" })
+        : jsonResponse(200, statusBody);
     }
 
     const configMatch = url.match(/^\/api\/gateway-configurations\/([^/]+)$/);

@@ -89,6 +89,25 @@
   color: var(--text-primary);
 }
 
+/* Badge plus, when not reachable, the probe's reason directly under it. */
+.dashboard-card__status {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: var(--space-1);
+  min-width: 0;
+  max-width: 60%;
+}
+
+.dashboard-card__status-detail {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--text-secondary);
+  text-align: end;
+  overflow-wrap: anywhere;
+}
+
 .dashboard-card__meta {
   margin: 0;
   display: grid;

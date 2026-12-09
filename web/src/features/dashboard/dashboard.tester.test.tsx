@@ -57,6 +57,7 @@ beforeEach(() => {
     providerType: "anthropic-subscription",
     status: "unknown",
     checkedAt: null,
+    detail: null,
   });
 });
 
@@ -125,6 +126,7 @@ describe("WP-4 tester: routing status contract (live endpoint)", () => {
         providerType: "anthropic-subscription",
         status: "reachable",
         checkedAt: "2026-06-01T12:00:00Z",
+        detail: null,
       }),
     );
     listGatewayConfigurations.mockResolvedValue([

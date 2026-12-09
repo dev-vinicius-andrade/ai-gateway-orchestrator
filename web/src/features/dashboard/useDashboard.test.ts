@@ -35,12 +35,16 @@ function config(name: string, priority: number, ultraMode = false, updatedAt = "
   };
 }
 
-function statusPayload(status: RoutingStatus): GatewayRoutingStatus {
+function statusPayload(
+  status: RoutingStatus,
+  detail: string | null = null,
+): GatewayRoutingStatus {
   return {
     gatewayId: "gw-1",
     providerType: "anthropic-subscription",
     status,
     checkedAt: "2026-06-01T12:00:00Z",
+    detail,
   };
 }
 
@@ -114,7 +118,7 @@ describe("useRoutingStatus", () => {
 
     expect(result.current.status).toBe("loading");
     await waitFor(() =>
-      expect(result.current).toEqual({ status: "ready", value: "reachable" }),
+      expect(result.current).toEqual({ status: "ready", value: "reachable", detail: null }),
     );
     expect(getGatewayRoutingStatus).toHaveBeenCalledWith("gw-1");
   });
@@ -125,9 +129,25 @@ describe("useRoutingStatus", () => {
     const { result } = renderHook(() => useRoutingStatus("gw-1"));
 
     await waitFor(() =>
-      expect(result.current).toEqual({ status: "ready", value: FALLBACK_STATUS }),
+      expect(result.current).toEqual({ status: "ready", value: FALLBACK_STATUS, detail: null }),
     );
     expect(FALLBACK_STATUS).toBe("unknown");
+  });
+
+  it("exposes the probe's detail alongside the status", async () => {
+    getGatewayRoutingStatus.mockResolvedValue(
+      statusPayload("unreachable", "HTTP 401: credentials rejected"),
+    );
+
+    const { result } = renderHook(() => useRoutingStatus("gw-1"));
+
+    await waitFor(() =>
+      expect(result.current).toEqual({
+        status: "ready",
+        value: "unreachable",
+        detail: "HTTP 401: credentials rejected",
+      }),
+    );
   });
 
   it("re-probes when the gateway id changes", async () => {
@@ -138,14 +158,14 @@ describe("useRoutingStatus", () => {
       { initialProps: { id: "gw-1" } },
     );
     await waitFor(() =>
-      expect(result.current).toEqual({ status: "ready", value: "reachable" }),
+      expect(result.current).toEqual({ status: "ready", value: "reachable", detail: null }),
     );
 
     getGatewayRoutingStatus.mockResolvedValue(statusPayload("unreachable"));
     rerender({ id: "gw-2" });
 
     await waitFor(() =>
-      expect(result.current).toEqual({ status: "ready", value: "unreachable" }),
+      expect(result.current).toEqual({ status: "ready", value: "unreachable", detail: null }),
     );
     expect(getGatewayRoutingStatus).toHaveBeenLastCalledWith("gw-2");
   });

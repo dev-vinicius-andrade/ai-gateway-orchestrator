@@ -64,6 +64,7 @@ beforeEach(() => {
     providerType: "anthropic-subscription",
     status: "unknown",
     checkedAt: null,
+    detail: null,
   });
 });
 
@@ -162,6 +163,7 @@ describe("DashboardPage", () => {
       providerType: "anthropic-subscription",
       status: "reachable",
       checkedAt: "2026-06-01T12:00:00Z",
+      detail: null,
     });
 
     renderDashboard();
@@ -178,6 +180,7 @@ describe("DashboardPage", () => {
       providerType: "anthropic-subscription",
       status: "unreachable",
       checkedAt: "2026-06-01T12:00:00Z",
+      detail: null,
     });
 
     renderDashboard();
@@ -185,6 +188,67 @@ describe("DashboardPage", () => {
     const list = await screen.findByRole("list", { name: "Dashboard" });
     // The list renders before the probe settles; wait for the probed badge.
     expect(await within(list).findByText("Unreachable")).toHaveClass("status-badge--error");
+  });
+
+  it.each([
+    ["unreachable", "Unreachable", "HTTP 401: credentials rejected"],
+    ["unknown", "Unknown", "no provider for type 'x'"],
+  ] as const)(
+    "shows the probe detail under the %s badge as mono secondary text",
+    async (status, badgeText, detail) => {
+      listGatewayConfigurations.mockResolvedValue([config("alpha", 1)]);
+      getGatewayRoutingStatus.mockResolvedValue({
+        gatewayId: "alpha",
+        providerType: "anthropic-subscription",
+        status,
+        checkedAt: "2026-06-01T12:00:00Z",
+        detail,
+      });
+
+      renderDashboard();
+
+      const list = await screen.findByRole("list", { name: "Dashboard" });
+      const badge = await within(list).findByText(badgeText);
+      const detailLine = within(list).getByText(detail);
+      expect(detailLine).toHaveClass("dashboard-card__status-detail");
+      // Directly under the badge, inside the same status group.
+      expect(badge.nextElementSibling).toBe(detailLine);
+    },
+  );
+
+  it("shows no detail line for a reachable gateway", async () => {
+    listGatewayConfigurations.mockResolvedValue([config("alpha", 1)]);
+    getGatewayRoutingStatus.mockResolvedValue({
+      gatewayId: "alpha",
+      providerType: "anthropic-subscription",
+      status: "reachable",
+      checkedAt: "2026-06-01T12:00:00Z",
+      detail: "should never render",
+    });
+
+    renderDashboard();
+
+    const list = await screen.findByRole("list", { name: "Dashboard" });
+    await within(list).findByText("Reachable");
+    expect(within(list).queryByText("should never render")).not.toBeInTheDocument();
+    expect(list.querySelector(".dashboard-card__status-detail")).toBeNull();
+  });
+
+  it("shows no detail line when the probe carries no detail", async () => {
+    listGatewayConfigurations.mockResolvedValue([config("alpha", 1)]);
+    getGatewayRoutingStatus.mockResolvedValue({
+      gatewayId: "alpha",
+      providerType: "anthropic-subscription",
+      status: "unreachable",
+      checkedAt: "2026-06-01T12:00:00Z",
+      detail: null,
+    });
+
+    renderDashboard();
+
+    const list = await screen.findByRole("list", { name: "Dashboard" });
+    await within(list).findByText("Unreachable");
+    expect(list.querySelector(".dashboard-card__status-detail")).toBeNull();
   });
 
   it("keeps a Checking… placeholder while the probe request is in flight", async () => {

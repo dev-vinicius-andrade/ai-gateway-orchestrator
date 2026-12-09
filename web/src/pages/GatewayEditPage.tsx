@@ -2,11 +2,23 @@ import { useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 
 import { apiClient, ApiError } from "../api/client";
+import type { ModelInfo, ProviderType } from "../api/types";
 import { ErrorState } from "../components/ErrorState";
 import { Spinner } from "../components/Spinner";
 import { GatewayForm, type GatewayFormPayload } from "../features/gateway-form/GatewayForm";
 import { gatewayFormContent as content } from "../features/gateway-form/content";
 import { useAsync } from "../hooks/useAsync";
+
+/**
+ * Models listed with this gateway's own stored credentials; on any failure
+ * (404, 502, network) falls back to the provider-type list. If that fails or
+ * is empty too, the form offers manual model entry.
+ */
+function fetchGatewayModels(id: string, providerType: ProviderType): Promise<ModelInfo[]> {
+  return apiClient
+    .listGatewayModels(id)
+    .catch(() => apiClient.listModels(providerType));
+}
 
 export function GatewayEditPage() {
   const navigate = useNavigate();
@@ -75,7 +87,7 @@ export function GatewayEditPage() {
       </p>
       <GatewayForm
         config={state.data}
-        fetchModels={(providerType) => apiClient.listModels(providerType)}
+        fetchModels={(providerType) => fetchGatewayModels(config.id, providerType)}
         onSubmit={handleSave}
         onCancel={() => navigate("/gateways")}
         submitting={saving}

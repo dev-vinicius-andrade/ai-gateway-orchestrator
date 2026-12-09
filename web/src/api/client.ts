@@ -80,6 +80,18 @@ function isRoutingHistoryEntryLike(value: unknown): boolean {
   );
 }
 
+function isRoutingStatusLike(value: unknown): boolean {
+  if (value === null || typeof value !== "object") return false;
+  const candidate = value as Record<string, unknown>;
+  return (
+    (candidate.status === "reachable" ||
+      candidate.status === "unreachable" ||
+      candidate.status === "unknown") &&
+    // Older backends omit `detail`; treat a missing field as null.
+    (candidate.detail === undefined || isStringOrNull(candidate.detail))
+  );
+}
+
 function isPromptResponseLike(value: unknown): boolean {
   if (value === null || typeof value !== "object") return false;
   const candidate = value as Record<string, unknown>;
@@ -187,10 +199,29 @@ export class HttpApiClient {
     return request(`${BASE}/models/${encodeURIComponent(providerType)}`);
   }
 
-  getGatewayRoutingStatus(id: string): Promise<GatewayRoutingStatus> {
+  /**
+   * Lists models using one gateway's own stored credentials. 404 (unknown
+   * gateway) and 502 (provider failed) surface as ApiError.
+   */
+  listGatewayModels(id: string): Promise<ModelInfo[]> {
     return request(
+      `${BASE}/gateway-configurations/${encodeURIComponent(id)}/models`,
+    );
+  }
+
+  async getGatewayRoutingStatus(id: string): Promise<GatewayRoutingStatus> {
+    const { status, body } = await requestRaw(
       `${BASE}/gateway-configurations/${encodeURIComponent(id)}/status`,
     );
+    if (!isRoutingStatusLike(body)) {
+      throw malformedResponse(
+        status,
+        "GET /api/gateway-configurations/{id}/status",
+        "a gateway routing status",
+      );
+    }
+    const payload = body as Omit<GatewayRoutingStatus, "detail"> & { detail?: string | null };
+    return { ...payload, detail: payload.detail ?? null };
   }
 
   async listRoutingHistory(limit = 50): Promise<RoutingHistoryEntry[]> {

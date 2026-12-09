@@ -5,6 +5,7 @@ import type {
   CreateGatewayConfigurationRequest,
   GatewayConfiguration,
   GatewayRoutingStatus,
+  ModelInfo,
   PromptRequest,
 } from "./types";
 
@@ -107,8 +108,9 @@ describe("HttpApiClient", () => {
     const status: GatewayRoutingStatus = {
       gatewayId: "gw 1",
       providerType: "anthropic-subscription",
-      status: "reachable",
+      status: "unreachable",
       checkedAt: "2026-06-01T12:00:00Z",
+      detail: "HTTP 401: credentials rejected",
     };
     const fetchMock = vi.fn().mockResolvedValue(jsonResponse(status));
     vi.stubGlobal("fetch", fetchMock);
@@ -118,6 +120,59 @@ describe("HttpApiClient", () => {
       "/api/gateway-configurations/gw%201/status",
       expect.anything(),
     );
+  });
+
+  it("treats a routing status without a detail field (older backend) as detail null", async () => {
+    const legacy = {
+      gatewayId: "gw-1",
+      providerType: "anthropic-subscription",
+      status: "reachable",
+      checkedAt: "2026-06-01T12:00:00Z",
+    };
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(jsonResponse(legacy)));
+
+    await expect(client.getGatewayRoutingStatus("gw-1")).resolves.toEqual({
+      ...legacy,
+      detail: null,
+    });
+  });
+
+  it.each([
+    ["an unknown status value", { status: "sleeping", detail: null }],
+    ["a non-string detail", { status: "unreachable", detail: 401 }],
+    ["a non-object body", "reachable"],
+  ])("rejects a routing status payload with %s as a malformed response", async (_, body) => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(jsonResponse(body)));
+
+    const error = await client.getGatewayRoutingStatus("gw-1").catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(ApiError);
+    expect((error as ApiError).problem.title).toBe("Malformed response");
+  });
+
+  it("lists models with a gateway's own credentials", async () => {
+    const models: ModelInfo[] = [{ id: "m1", name: "Model 1", supportsUltraMode: true }];
+    const fetchMock = vi.fn().mockResolvedValue(jsonResponse(models));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(client.listGatewayModels("gw 1")).resolves.toEqual(models);
+    expect(fetchMock).toHaveBeenCalledWith(
+      "/api/gateway-configurations/gw%201/models",
+      expect.anything(),
+    );
+  });
+
+  it("surfaces a 502 from the gateway models endpoint as ApiError", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(
+        problemResponse({ status: 502, title: "Bad Gateway", detail: "Provider rejected credentials" }, 502),
+      ),
+    );
+
+    const error = await client.listGatewayModels("gw-1").catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(ApiError);
+    expect((error as ApiError).status).toBe(502);
+    expect((error as ApiError).message).toBe("Provider rejected credentials");
   });
 
   it("throws ApiError when the routing status endpoint reports a problem", async () => {

@@ -9,7 +9,7 @@ import { useAsync } from "../../hooks/useAsync";
 
 export type DashboardStatusState =
   | { status: "loading" }
-  | { status: "ready"; value: RoutingStatus };
+  | { status: "ready"; value: RoutingStatus; detail: string | null };
 
 /** Status shown while a probe is loading or after its fetch failed. */
 export const FALLBACK_STATUS: RoutingStatus = "unknown";
@@ -62,11 +62,16 @@ export function useRoutingStatus(id: string): DashboardStatusState {
     Promise.resolve()
       .then(() => apiClient.getGatewayRoutingStatus(id))
       .then((result) => {
-        if (!cancelled) setState({ status: "ready", value: result.status });
+        if (!cancelled)
+          setState({
+            status: "ready",
+            value: result.status,
+            detail: result.detail ?? null,
+          });
       })
       .catch(() => {
         if (!cancelled)
-          setState({ status: "ready", value: FALLBACK_STATUS });
+          setState({ status: "ready", value: FALLBACK_STATUS, detail: null });
       });
     return () => {
       cancelled = true;

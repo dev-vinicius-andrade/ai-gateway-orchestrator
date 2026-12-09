@@ -66,13 +66,20 @@ function GatewayCard({ config }: { config: GatewayConfiguration }) {
     <li className="dashboard-card">
       <div className="dashboard-card__header">
         <h2 className="dashboard-card__name">{config.name}</h2>
-        {status.status === "ready" ? (
-          <StatusBadge tone={statusTone(status.value)}>
-            {content.status[status.value]}
-          </StatusBadge>
-        ) : (
-          <StatusBadge tone="neutral">{content.statusChecking}</StatusBadge>
-        )}
+        <div className="dashboard-card__status">
+          {status.status === "ready" ? (
+            <StatusBadge tone={statusTone(status.value)}>
+              {content.status[status.value]}
+            </StatusBadge>
+          ) : (
+            <StatusBadge tone="neutral">{content.statusChecking}</StatusBadge>
+          )}
+          {status.status === "ready" &&
+          status.value !== "reachable" &&
+          status.detail ? (
+            <p className="dashboard-card__status-detail">{status.detail}</p>
+          ) : null}
+        </div>
       </div>
       <dl className="dashboard-card__meta">
         <div>
