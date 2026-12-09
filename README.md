@@ -31,6 +31,16 @@ docker compose up --build
 - API: http://localhost:8080 (every `/api/*` call needs the `X-Api-Key` header; `GET /healthz` does not)
 - PostgreSQL: localhost:5432 (user/password/db `aigateway` / `aigateway_dev` / `aigateway`)
 
+Ports already taken on your machine? Override the host side with `POSTGRES_HOST_PORT`, `API_HOST_PORT` and `WEB_HOST_PORT` (defaults 5432, 8080, 3000).
+
+Podman works too (tested with podman-compose 1.6 in WSL):
+
+```sh
+POSTGRES_HOST_PORT=15432 API_HOST_PORT=18080 WEB_HOST_PORT=13000 podman-compose -p aigw up -d --build
+```
+
+The UI is then at http://localhost:13000. nginx reads the container DNS resolver from `/etc/resolv.conf` at start, so the `/api` proxy works under both Docker and Podman.
+
 Named volumes: `pgdata` (database) and `dpkeys` (Data Protection key ring, which is needed to decrypt stored credentials). Do not delete `dpkeys` unless you are prepared to enter every gateway credential again.
 
 ## Local development
@@ -79,6 +89,7 @@ ASP.NET configuration keys map to environment variables with `__` as the section
 
 | Environment variable | Used by | Default in compose | Description |
 | --- | --- | --- | --- |
+| `POSTGRES_HOST_PORT`, `API_HOST_PORT`, `WEB_HOST_PORT` | compose | `5432`, `8080`, `3000` | Host ports published for PostgreSQL, the API and the UI. |
 | `GATEWAY_API_KEY` | compose, `web`, Vite dev proxy | `dev-local-key` | Shared API key. Compose passes it to the API as `Auth__ApiKey` and to nginx, which injects it as `X-Api-Key`. |
 | `Auth__ApiKey` | API | `${GATEWAY_API_KEY}` | Value required in the `X-Api-Key` header on every `/api/*` request. |
 | `DataProtection__KeysPath` | API | `/keys` (volume `dpkeys`) | Directory for the ASP.NET Data Protection key ring used to encrypt stored credentials. Must be persistent. |

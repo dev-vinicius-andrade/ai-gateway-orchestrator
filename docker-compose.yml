@@ -6,7 +6,7 @@ services:
       POSTGRES_USER: aigateway
       POSTGRES_PASSWORD: aigateway_dev
     ports:
-      - "5432:5432"
+      - "${POSTGRES_HOST_PORT:-5432}:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
@@ -20,7 +20,7 @@ services:
       context: .
       dockerfile: src/AiGatewayOrchestrator.Api/Dockerfile
     ports:
-      - "8080:8080"
+      - "${API_HOST_PORT:-8080}:8080"
     environment:
       ConnectionStrings__GatewayDb: "Host=postgres;Port=5432;Database=aigateway;Username=aigateway;Password=aigateway_dev"
       ASPNETCORE_ENVIRONMENT: Development
@@ -40,7 +40,7 @@ services:
   web:
     build: ./web
     ports:
-      - "3000:80"
+      - "${WEB_HOST_PORT:-3000}:80"
     environment:
       GATEWAY_API_KEY: ${GATEWAY_API_KEY:-dev-local-key}
     depends_on:
