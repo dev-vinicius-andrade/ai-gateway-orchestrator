@@ -24,9 +24,28 @@ services:
     environment:
       ConnectionStrings__GatewayDb: "Host=postgres;Port=5432;Database=aigateway;Username=aigateway;Password=aigateway_dev"
       ASPNETCORE_ENVIRONMENT: Development
+      Auth__ApiKey: ${GATEWAY_API_KEY:-dev-local-key}
+      DataProtection__KeysPath: /keys
+      Summarization__BaseUrl: ${Summarization__BaseUrl:-}
+      Summarization__ApiKey: ${Summarization__ApiKey:-}
+      Summarization__Model: ${Summarization__Model:-}
+      ApiKeyGateway__BaseUrl: ${ApiKeyGateway__BaseUrl:-https://api.openai.com}
+      ApiKeyGateway__ApiKey: ${ApiKeyGateway__ApiKey:-}
+    volumes:
+      - dpkeys:/keys
     depends_on:
       postgres:
         condition: service_healthy
 
+  web:
+    build: ./web
+    ports:
+      - "3000:80"
+    environment:
+      GATEWAY_API_KEY: ${GATEWAY_API_KEY:-dev-local-key}
+    depends_on:
+      - api
+
 volumes:
   pgdata:
+  dpkeys:

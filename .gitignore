@@ -13,3 +13,8 @@ publish/
 TestResults/
 *.binlog
 .claude/
+
+# Local environment
+.env
+.env.*
+!.env.example
