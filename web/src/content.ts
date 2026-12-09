@@ -4,6 +4,7 @@
 export const content = {
   appTitle: "AI Gateway Orchestrator",
   navLabel: "Primary",
+  skipToContent: "Skip to content",
   navDashboard: "Dashboard",
   navGateways: "Gateways",
   navHistory: "History",

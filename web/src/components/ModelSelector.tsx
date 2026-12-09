@@ -1,12 +1,12 @@
 import { useId } from "react";
 
 import { apiClient } from "../api/client";
-import type { ModelInfo, ProviderType } from "../api/types";
+import type { ModelInfo } from "../api/types";
 import { useModelInfos } from "../hooks/useModelInfos";
 import { Spinner } from "./Spinner";
 
 export interface ModelSelectorProps {
-  providerType: ProviderType;
+  providerType: string;
   value: string;
   onChange(v: string): void;
   /**
@@ -19,6 +19,12 @@ export interface ModelSelectorProps {
   loading?: boolean;
   /** Optional id so an external Field label can associate with the control. */
   id?: string;
+  /** Placeholder of the manual-entry input (no model list). */
+  manualPlaceholder?: string;
+  /** Marks the control invalid (aria-invalid). */
+  invalid?: boolean;
+  /** Id(s) of the hint or error describing the control (aria-describedby). */
+  describedBy?: string;
 }
 
 const PLACEHOLDER_OPTION = "Select a model";
@@ -30,6 +36,9 @@ export function ModelSelector({
   models,
   loading = false,
   id,
+  manualPlaceholder = "e.g. claude-fable-5-2",
+  invalid,
+  describedBy,
 }: ModelSelectorProps) {
   const generatedId = useId();
   const controlId = id ?? generatedId;
@@ -50,8 +59,10 @@ export function ModelSelector({
         id={controlId}
         type="text"
         aria-label="Model"
+        aria-invalid={invalid || undefined}
+        aria-describedby={describedBy}
         value={value}
-        placeholder="e.g. claude-fable-5-2"
+        placeholder={manualPlaceholder}
         onChange={(event) => onChange(event.target.value)}
       />
     );
@@ -62,6 +73,8 @@ export function ModelSelector({
     <select
       id={controlId}
       aria-label="Model"
+      aria-invalid={invalid || undefined}
+      aria-describedby={describedBy}
       value={value}
       onChange={(event) => onChange(event.target.value)}
     >

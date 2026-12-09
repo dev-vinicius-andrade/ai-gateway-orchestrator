@@ -37,7 +37,7 @@ describe("CredentialsEditor", () => {
     await user.click(screen.getByRole("button", { name: "Add credential" }));
     expect(screen.getAllByLabelText("Key")).toHaveLength(2);
 
-    await user.click(screen.getAllByRole("button", { name: "Remove" })[0]);
+    await user.click(screen.getByRole("button", { name: "Remove credential row 1" }));
     expect(screen.getAllByLabelText("Key")).toHaveLength(1);
   });
 
@@ -46,7 +46,7 @@ describe("CredentialsEditor", () => {
     const onChange = vi.fn();
     render(<CredentialsEditor value={{}} onChange={onChange} />);
 
-    await user.click(screen.getByRole("button", { name: "Remove" }));
+    await user.click(screen.getByRole("button", { name: "Remove credential row 1" }));
 
     expect(screen.getAllByLabelText("Key")).toHaveLength(1);
     expect(onChange).toHaveBeenLastCalledWith({});

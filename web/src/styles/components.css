@@ -24,8 +24,15 @@
   color: var(--status-error);
 }
 
+.field__warning {
+  margin: 0;
+  font-size: 12px;
+  color: var(--status-warn);
+}
+
 .field input[type="text"],
 .field input[type="password"],
+.field input[type="number"],
 .field select,
 .field textarea {
   background: var(--surface-raised);

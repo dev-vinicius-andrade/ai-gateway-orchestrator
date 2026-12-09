@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 
 import { apiClient, ApiError } from "../api/client";
-import type { ModelInfo, ProviderType } from "../api/types";
+import type { ModelInfo } from "../api/types";
 import { ErrorState } from "../components/ErrorState";
 import { Spinner } from "../components/Spinner";
 import { GatewayForm, type GatewayFormPayload } from "../features/gateway-form/GatewayForm";
@@ -14,7 +14,7 @@ import { useAsync } from "../hooks/useAsync";
  * (404, 502, network) falls back to the provider-type list. If that fails or
  * is empty too, the form offers manual model entry.
  */
-function fetchGatewayModels(id: string, providerType: ProviderType): Promise<ModelInfo[]> {
+function fetchGatewayModels(id: string, providerType: string): Promise<ModelInfo[]> {
   return apiClient
     .listGatewayModels(id)
     .catch(() => apiClient.listModels(providerType));

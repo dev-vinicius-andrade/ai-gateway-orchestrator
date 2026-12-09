@@ -5,7 +5,7 @@ export const gatewayListCopy = {
   pageTitle: "Gateways",
   listHeading: "Routing order",
   listHint:
-    "Gateways are tried in order, priority 1 first. Use the arrows to change the order.",
+    "Gateways are tried in order, priority 1 first. Select a gateway's name to edit it; use the arrows to change the order. With a row focused, Enter edits and the arrow keys move it.",
   emptyTitle: "No gateways configured",
   emptyDescription:
     "Add your first gateway to start routing prompts.",
@@ -25,6 +25,7 @@ export const gatewayListCopy = {
   missingGatewayNotice:
     "That gateway was already deleted. The list has been refreshed.",
   savedNotice: (name: string) => `${name} saved.`,
+  deletedNotice: (name: string) => `${name} deleted.`,
   status: {
     reachable: "Reachable",
     unreachable: "Unreachable",

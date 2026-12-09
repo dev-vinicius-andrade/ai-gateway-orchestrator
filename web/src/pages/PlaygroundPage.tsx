@@ -11,7 +11,7 @@ import { usePlayground, type PlaygroundResult } from "../features/playground/use
 
 const ERROR_LINKS: Record<number, { to: string; label: string }> = {
   502: { to: "/history", label: content.allFailedLinkLabel },
-  503: { to: "/gateways", label: content.noGatewaysLinkLabel },
+  503: { to: "/gateways/new", label: content.noGatewaysLinkLabel },
 };
 
 function isSubmitShortcut(event: KeyboardEvent<HTMLTextAreaElement>): boolean {

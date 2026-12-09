@@ -119,8 +119,20 @@
 }
 
 .gateway-list__name {
+  align-self: flex-start;
   font-weight: 600;
   color: var(--text-primary);
+  text-decoration: none;
+}
+
+.gateway-list__name:hover {
+  text-decoration: underline;
+}
+
+.gateway-list__name:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+  border-radius: 2px;
 }
 
 .gateway-list__meta {
@@ -169,13 +181,14 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: var(--space-6);
+  padding: var(--space-4);
   background: rgba(0, 0, 0, 0.6);
 }
 
 .confirm-dialog {
-  width: 100%;
-  max-width: 420px;
+  width: min(420px, 100% - 2rem);
+  max-height: calc(100% - 2rem);
+  overflow-y: auto;
   display: flex;
   flex-direction: column;
   gap: var(--space-4);
@@ -198,6 +211,7 @@
 
 .confirm-dialog__actions {
   display: flex;
+  flex-wrap: wrap;
   justify-content: flex-end;
   gap: var(--space-2);
 }

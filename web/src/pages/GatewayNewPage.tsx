@@ -1,12 +1,38 @@
 import { useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 
 import { apiClient, ApiError } from "../api/client";
+import { Spinner } from "../components/Spinner";
 import { GatewayForm, type GatewayFormPayload } from "../features/gateway-form/GatewayForm";
 import { gatewayFormContent as content } from "../features/gateway-form/content";
+import { nextDefaultPriority } from "../features/gateway-form/validation";
+import { useAsync } from "../hooks/useAsync";
+
+/** Router state the gateway list passes when it already holds the configs. */
+export interface GatewayNewPageState {
+  nextPriority?: number;
+}
+
+/**
+ * Default priority for the new gateway: from the list page's router state
+ * when it already loaded the configs, otherwise from one list fetch. A failed
+ * fetch falls back to 1.
+ */
+function useDefaultPriority(): number | null {
+  const location = useLocation();
+  const known = (location.state as GatewayNewPageState | null)?.nextPriority;
+  const { state } = useAsync(() =>
+    known === undefined ? apiClient.listGatewayConfigurations() : Promise.resolve([]),
+  );
+  if (known !== undefined) return known;
+  if (state.status === "ready") return nextDefaultPriority(state.data);
+  if (state.status === "error") return 1;
+  return null;
+}
 
 export function GatewayNewPage() {
   const navigate = useNavigate();
+  const defaultPriority = useDefaultPriority();
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | undefined>();
 
@@ -33,10 +59,20 @@ export function GatewayNewPage() {
     }
   }
 
+  if (defaultPriority === null) {
+    return (
+      <section className="gateway-page" aria-busy="true">
+        <h1 className="gateway-page__title">{content.newPageTitle}</h1>
+        <Spinner />
+      </section>
+    );
+  }
+
   return (
     <section className="gateway-page">
       <h1 className="gateway-page__title">{content.newPageTitle}</h1>
       <GatewayForm
+        initialPriority={defaultPriority}
         fetchModels={(providerType) => apiClient.listModels(providerType)}
         onSubmit={handleSubmit}
         onCancel={() => navigate("/gateways")}

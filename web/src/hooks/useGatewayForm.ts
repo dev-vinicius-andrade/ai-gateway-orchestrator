@@ -1,7 +1,7 @@
 import { useCallback, useMemo, useState } from "react";
 
-import type { CreateGatewayConfigurationRequest, Credentials, EffortLevel, GatewayConfiguration, UpdateGatewayConfigurationRequest } from "../api/types";
-import { makeInitialValues, validateGatewayForm, type GatewayFormField, type GatewayFormErrors, type GatewayFormValues } from "../features/gateway-form/validation";
+import type { CreateGatewayConfigurationRequest, Credentials, EffortLevel, GatewayConfiguration, ProviderType, UpdateGatewayConfigurationRequest } from "../api/types";
+import { makeInitialValues, validateGatewayForm, type GatewayFormField, type GatewayFormErrors, type GatewayFormValidationOptions, type GatewayFormValues } from "../features/gateway-form/validation";
 
 function trimCredentials(credentials: Credentials): Credentials {
   const result: Credentials = {};
@@ -15,7 +15,8 @@ function trimCredentials(credentials: Credentials): Credentials {
  * Shared form state and behavior for gateway create (createRequest)
  * and edit (updateRequest diff vs the loaded config).
  */
-export function useGatewayForm(initial?: GatewayFormValues) {
+export function useGatewayForm(initial?: GatewayFormValues, options: GatewayFormValidationOptions = {}) {
+  const { providerLocked = false } = options;
   const [values, setValues] = useState<GatewayFormValues>(initial ?? makeInitialValues());
   const [errors, setErrors] = useState<GatewayFormErrors>({});
 
@@ -30,15 +31,16 @@ export function useGatewayForm(initial?: GatewayFormValues) {
   }, []);
 
   const validate = useCallback((): GatewayFormErrors => {
-    const found = validateGatewayForm(values);
+    const found = validateGatewayForm(values, { providerLocked });
     setErrors(found);
     return found;
-  }, [values]);
+  }, [values, providerLocked]);
 
   const createRequest = useCallback((): CreateGatewayConfigurationRequest => {
     return {
       name: values.name.trim(),
-      providerType: values.providerType,
+      // validate() rejects anything but a ProviderType before a create request.
+      providerType: values.providerType as ProviderType,
       priority: Number(values.priority),
       modelId: values.modelId.trim(),
       effortLevel: values.effortLevel,

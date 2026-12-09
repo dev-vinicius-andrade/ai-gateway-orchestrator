@@ -12,6 +12,9 @@ import { PlaygroundPage } from "./pages/PlaygroundPage";
 export function App() {
   return (
     <div className="app-shell">
+      <a className="skip-link" href="#main-content">
+        {content.skipToContent}
+      </a>
       <header className="app-header">
         <span className="app-header__title">{content.appTitle}</span>
         <nav className="app-header__nav" aria-label={content.navLabel}>
@@ -23,7 +26,7 @@ export function App() {
           <NavLink to="/playground">{content.navPlayground}</NavLink>
         </nav>
       </header>
-      <main className="app-main">
+      <main id="main-content" className="app-main" tabIndex={-1}>
         <ErrorBoundary>
           <Routes>
             <Route path="/" element={<DashboardPage />} />

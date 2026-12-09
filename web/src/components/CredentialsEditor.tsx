@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 
 import type { Credentials } from "../api/types";
 
@@ -11,7 +11,14 @@ export interface CredentialsEditorProps {
   onIncompleteCountChange?(count: number): void;
   /** Reports how many rows repeat a key already used by an earlier row. */
   onDuplicateCountChange?(count: number): void;
+  /** Reports every non-empty trimmed key typed so far, complete row or not. */
+  onKeysChange?(keys: string[]): void;
+  /** Placeholder of the key inputs. */
+  keyPlaceholder?: string;
 }
+
+/** Where focus goes after the rows change: a row's key input or the add button. */
+type FocusTarget = { kind: "row"; rowId: number } | { kind: "add" };
 
 interface CredentialRow {
   rowId: number;
@@ -70,6 +77,8 @@ export function CredentialsEditor({
   error,
   onIncompleteCountChange,
   onDuplicateCountChange,
+  onKeysChange,
+  keyPlaceholder = "e.g. apiKey",
 }: CredentialsEditorProps) {
   const [rows, setRows] = useState<CredentialRow[]>(() =>
     Object.keys(value).length > 0
@@ -77,6 +86,23 @@ export function CredentialsEditor({
       : [makeRow()],
   );
   const duplicates = duplicateRowIds(rows);
+  const keyInputs = useRef(new Map<number, HTMLInputElement>());
+  const addButtonRef = useRef<HTMLButtonElement>(null);
+  const pendingFocus = useRef<FocusTarget | null>(null);
+
+  useEffect(() => {
+    const target = pendingFocus.current;
+    if (target === null) return;
+    pendingFocus.current = null;
+    const element = target.kind === "add" ? addButtonRef.current : keyInputs.current.get(target.rowId);
+    element?.focus();
+  }, [rows]);
+
+  const keysSignature = JSON.stringify(rows.map((row) => row.key.trim()).filter((key) => key !== ""));
+  useEffect(() => {
+    if (!onKeysChange) return;
+    onKeysChange(JSON.parse(keysSignature) as string[]);
+  }, [keysSignature, onKeysChange]);
 
   useEffect(() => {
     if (!onIncompleteCountChange) return;
@@ -98,17 +124,34 @@ export function CredentialsEditor({
     updateRows(rows.map((row) => (row.rowId === rowId ? { ...row, ...patch } : row)));
   }
 
+  function addRow() {
+    const added = makeRow();
+    pendingFocus.current = { kind: "row", rowId: added.rowId };
+    updateRows([...rows, added]);
+  }
+
   function removeRow(rowId: number) {
+    const index = rows.findIndex((row) => row.rowId === rowId);
     const remaining = rows.filter((row) => row.rowId !== rowId);
+    const next = remaining[index];
+    pendingFocus.current = next ? { kind: "row", rowId: next.rowId } : { kind: "add" };
     updateRows(remaining.length > 0 ? remaining : [makeRow()]);
+  }
+
+  function registerKeyInput(rowId: number, element: HTMLInputElement | null) {
+    if (element) keyInputs.current.set(rowId, element);
+    else keyInputs.current.delete(rowId);
   }
 
   return (
     <div className="credentials-editor">
-      {rows.map((row) => (
+      {rows.map((row, index) => (
         <CredentialRowEditor
           key={row.rowId}
           row={row}
+          position={index + 1}
+          keyPlaceholder={keyPlaceholder}
+          keyInputRef={(element) => registerKeyInput(row.rowId, element)}
           duplicate={duplicates.has(row.rowId)}
           onPatch={(patch) => patchRow(row.rowId, patch)}
           onRemove={() => removeRow(row.rowId)}
@@ -120,9 +163,10 @@ export function CredentialsEditor({
         </p>
       ) : null}
       <button
+        ref={addButtonRef}
         type="button"
         className="button button--secondary"
-        onClick={() => updateRows([...rows, makeRow()])}
+        onClick={addRow}
       >
         Add credential
       </button>
@@ -130,13 +174,25 @@ export function CredentialsEditor({
   );
 }
 
+function removeLabel(row: CredentialRow, position: number): string {
+  const key = row.key.trim();
+  return key === "" ? `Remove credential row ${position}` : `Remove credential ${key}`;
+}
+
 function CredentialRowEditor({
   row,
+  position,
+  keyPlaceholder,
+  keyInputRef,
   duplicate,
   onPatch,
   onRemove,
 }: {
   row: CredentialRow;
+  /** 1-based row position, names the row when its key is empty. */
+  position: number;
+  keyPlaceholder: string;
+  keyInputRef(element: HTMLInputElement | null): void;
   duplicate: boolean;
   onPatch(patch: Partial<CredentialRow>): void;
   onRemove(): void;
@@ -152,11 +208,12 @@ function CredentialRowEditor({
           Key
         </label>
         <input
+          ref={keyInputRef}
           id={keyId}
           type="text"
           aria-invalid={keyInvalid || undefined}
           value={row.key}
-          placeholder="e.g. apiKey"
+          placeholder={keyPlaceholder}
           onChange={(event) => onPatch({ key: event.target.value })}
         />
       </div>
@@ -173,7 +230,12 @@ function CredentialRowEditor({
           onChange={(event) => onPatch({ value: event.target.value })}
         />
       </div>
-      <button type="button" className="button button--secondary" onClick={onRemove}>
+      <button
+        type="button"
+        className="button button--secondary"
+        aria-label={removeLabel(row, position)}
+        onClick={onRemove}
+      >
         Remove
       </button>
     </div>

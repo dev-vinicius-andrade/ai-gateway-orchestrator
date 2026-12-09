@@ -6,7 +6,6 @@ import type {
   ProblemDetails,
   PromptRequest,
   PromptResponse,
-  ProviderType,
   RoutingHistoryEntry,
   UpdateGatewayConfigurationRequest,
 } from "./types";
@@ -195,7 +194,7 @@ export class HttpApiClient {
     );
   }
 
-  listModels(providerType: ProviderType): Promise<ModelInfo[]> {
+  listModels(providerType: string): Promise<ModelInfo[]> {
     return request(`${BASE}/models/${encodeURIComponent(providerType)}`);
   }
 

@@ -1,10 +1,15 @@
+/** Provider types the create form offers. */
 export type ProviderType = "anthropic-subscription" | "api-key";
 export type EffortLevel = "low" | "medium" | "high" | "max";
 
 export interface GatewayConfiguration {
   id: string;
   name: string;
-  providerType: ProviderType;
+  /**
+   * Usually a ProviderType, but older rows may carry any string: the UI
+   * displays it as-is and never narrows it.
+   */
+  providerType: string;
   priority: number;
   modelId: string;
   effortLevel: EffortLevel;

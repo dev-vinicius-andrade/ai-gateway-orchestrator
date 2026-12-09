@@ -193,7 +193,8 @@ describe("GatewayForm tester: credentials write-only guarantees", () => {
     await user.type(values[1], "second");
     expect(screen.getByRole("button", { name: "Save gateway" })).toBeDisabled();
 
-    await user.click(screen.getAllByRole("button", { name: "Remove" })[1]);
+    // Both rows carry the key "apiKey"; the second is the repeated one.
+    await user.click(screen.getAllByRole("button", { name: "Remove credential apiKey" })[1]);
     expect(screen.getByRole("button", { name: "Save gateway" })).toBeEnabled();
   });
 
@@ -406,7 +407,7 @@ describe("GatewayForm tester: accessibility (static)", () => {
       expect(screen.getByLabelText(label), `label: ${label}`).toBeInTheDocument();
     }
     expect(screen.getByRole("button", { name: "Add credential" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Remove" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Remove credential row 1" })).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "Create gateway" }));
     const alerts = screen.getAllByRole("alert");

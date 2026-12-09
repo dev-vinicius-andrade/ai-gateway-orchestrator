@@ -19,8 +19,9 @@ body {
 
 .app-header {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-8);
+  gap: var(--space-2) var(--space-8);
   padding: var(--space-4) var(--space-6);
   background: var(--surface);
   border-bottom: 1px solid var(--border);
@@ -33,6 +34,7 @@ body {
 
 .app-header__nav {
   display: flex;
+  flex-wrap: wrap;
   gap: var(--space-2);
 }
 
@@ -47,13 +49,45 @@ body {
   color: var(--text-primary);
 }
 
+/* Dark: --accent on --accent-muted over --surface is ~6.7:1. */
 .app-header__nav a.active {
-  color: var(--accent-text);
+  color: var(--accent);
   background: var(--accent-muted);
+}
+
+/* Light: --accent on its muted tint is only ~3.2:1; --text-primary is ~13:1. */
+@media (prefers-color-scheme: light) {
+  .app-header__nav a.active {
+    color: var(--text-primary);
+  }
 }
 
 .app-header__nav a.active::after {
   content: none;
+}
+
+.skip-link {
+  position: absolute;
+  left: var(--space-4);
+  top: var(--space-2);
+  z-index: 10;
+  padding: var(--space-2) var(--space-4);
+  border-radius: var(--radius-card);
+  background: var(--accent);
+  color: var(--accent-text);
+  font-weight: 600;
+  text-decoration: none;
+  transform: translateY(-200%);
+}
+
+.skip-link:focus {
+  transform: none;
+  outline: 2px solid var(--text-primary);
+  outline-offset: 2px;
+}
+
+.app-main:focus {
+  outline: none;
 }
 
 .app-main {

@@ -1,15 +1,16 @@
-import { useCallback, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 
 import { ApiError } from "../../api/client";
 import type { CreateGatewayConfigurationRequest, EffortLevel, GatewayConfiguration, ModelInfo, ProblemDetails, ProviderType, UpdateGatewayConfigurationRequest } from "../../api/types";
 import { CredentialsEditor } from "../../components/CredentialsEditor";
-import { Field } from "../../components/Field";
+import { Field, fieldDescriptionId } from "../../components/Field";
 import { ModelSelector } from "../../components/ModelSelector";
 import { Toggle } from "../../components/Toggle";
 import { useGatewayForm } from "../../hooks/useGatewayForm";
 import { useModelInfos } from "../../hooks/useModelInfos";
+import { useUnsavedChangesWarning } from "../../hooks/useUnsavedChangesWarning";
 import { gatewayFormContent as content } from "./content";
-import { EFFORT_LEVELS, PROVIDER_TYPES, credentialRowsError, valuesFromConfig, type GatewayFormErrors } from "./validation";
+import { EFFORT_LEVELS, PROVIDER_TYPES, credentialRowsError, makeInitialValues, valuesFromConfig, type GatewayFormErrors } from "./validation";
 import "./GatewayForm.css";
 
 export type GatewayFormPayload =
@@ -19,12 +20,14 @@ export type GatewayFormPayload =
 export interface GatewayFormProps {
   /** Present in edit mode; absent for create. providerType renders read-only. */
   config?: GatewayConfiguration;
-  fetchModels(providerType: ProviderType): Promise<ModelInfo[]>;
+  fetchModels(providerType: string): Promise<ModelInfo[]>;
   onSubmit(payload: GatewayFormPayload): Promise<void>;
   onCancel(): void;
   submitting?: boolean;
   /** Form-level error shown above the fields (highest precedence). */
   formError?: string;
+  /** Create mode: the priority the form starts with (defaults to 1). */
+  initialPriority?: number;
 }
 
 function serverFieldError(problem: ProblemDetails | undefined, field: string): string | undefined {
@@ -42,14 +45,45 @@ function problemMessage(problem: ProblemDetails, fallback: string): string {
   return problem.detail ?? problem.title ?? fallback;
 }
 
-export function GatewayForm({ config, fetchModels, onSubmit, onCancel, submitting, formError }: GatewayFormProps) {
-  const form = useGatewayForm(config ? valuesFromConfig(config) : undefined);
+function hasServerFieldErrors(problem: ProblemDetails): boolean {
+  return Object.keys(problem.errors ?? {}).length > 0;
+}
+
+export function GatewayForm({ config, fetchModels, onSubmit, onCancel, submitting, formError, initialPriority }: GatewayFormProps) {
+  const [initialValues] = useState(() => (config ? valuesFromConfig(config) : makeInitialValues(initialPriority)));
+  const form = useGatewayForm(initialValues, { providerLocked: config !== undefined });
   // GatewayForm owns the fetch; ModelSelector renders from the shared list.
   const { models, loading: modelsLoading } = useModelInfos(form.values.providerType, fetchModels);
   const [problem, setProblem] = useState<ProblemDetails>({});
   const [actionError, setActionError] = useState<string | undefined>();
   const [incompleteCredentialRows, setIncompleteCredentialRows] = useState(0);
   const [duplicateCredentialKeys, setDuplicateCredentialKeys] = useState(0);
+  const [typedCredentialKeys, setTypedCredentialKeys] = useState<string[]>([]);
+  // Set synchronously so two submits in the same tick send one request.
+  const submitInFlight = useRef(false);
+  const formRef = useRef<HTMLFormElement>(null);
+  const [focusRequest, setFocusRequest] = useState(0);
+
+  useEffect(() => {
+    if (focusRequest === 0) return;
+    formRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
+  }, [focusRequest]);
+
+  const dirty =
+    typedCredentialKeys.length > 0 || JSON.stringify(form.values) !== JSON.stringify(initialValues);
+  useUnsavedChangesWarning(dirty);
+
+  const expectedCredentialKeys = content.credentialKeys[form.values.providerType];
+  const unexpectedCredentialKeys =
+    expectedCredentialKeys === undefined
+      ? []
+      : typedCredentialKeys.filter((key) => !expectedCredentialKeys.includes(key));
+  const credentialsHint = [
+    expectedCredentialKeys ? content.credentialsExpectedKeysHint(expectedCredentialKeys) : undefined,
+    config ? content.credentialsEmptyNote : undefined,
+  ]
+    .filter((part) => part !== undefined)
+    .join(" ");
   const credentialsError = credentialRowsError({
     incomplete: incompleteCredentialRows,
     duplicateKeys: duplicateCredentialKeys,
@@ -68,6 +102,9 @@ export function GatewayForm({ config, fetchModels, onSubmit, onCancel, submittin
   const handleDuplicateCountChange = useCallback((count: number) => {
     setDuplicateCredentialKeys(count);
   }, []);
+  const handleKeysChange = useCallback((keys: string[]) => {
+    setTypedCredentialKeys(keys);
+  }, []);
 
   function fieldError(field: keyof GatewayFormErrors): string | undefined {
     return form.errors[field] ?? serverFieldError(problem, field);
@@ -75,13 +112,18 @@ export function GatewayForm({ config, fetchModels, onSubmit, onCancel, submittin
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
+    if (submitInFlight.current) return;
     setProblem({});
     setActionError(undefined);
     const errors = form.validate();
-    if (Object.keys(errors).length > 0) return;
+    if (Object.keys(errors).length > 0) {
+      setFocusRequest((request) => request + 1);
+      return;
+    }
     // An incomplete or duplicate-key credential row blocks submit: the payload
     // must never silently omit or overwrite a credential replacement.
     if (credentialsError !== undefined) return;
+    submitInFlight.current = true;
     try {
       await onSubmit(
         config
@@ -89,12 +131,12 @@ export function GatewayForm({ config, fetchModels, onSubmit, onCancel, submittin
           : { kind: "create", request: form.createRequest() },
       );
     } catch (error) {
-      if (error instanceof ApiError) {
-        setProblem(error.problem);
-        setActionError(problemMessage(error.problem, error.message));
-      } else {
-        throw error;
-      }
+      if (!(error instanceof ApiError)) throw error;
+      setProblem(error.problem);
+      setActionError(problemMessage(error.problem, error.message));
+      if (hasServerFieldErrors(error.problem)) setFocusRequest((request) => request + 1);
+    } finally {
+      submitInFlight.current = false;
     }
   }
 
@@ -122,9 +164,12 @@ export function GatewayForm({ config, fetchModels, onSubmit, onCancel, submittin
 
   // Manual model entry shows when the provider offers no list to pick from.
   const manualModelEntry = !modelsLoading && models.length === 0;
+  const modelExample = content.modelExamples[form.values.providerType];
+  const modelHint = manualModelEntry ? content.modelManualHint(modelExample) : undefined;
+  const modelError = fieldError("modelId");
 
   return (
-    <form className="gateway-form" onSubmit={handleSubmit} noValidate>
+    <form ref={formRef} className="gateway-form" onSubmit={handleSubmit} noValidate>
       {formError ?? actionError ?? problem.detail ? (
         <p className="gateway-form__form-error" role="alert">
           {formError ?? actionError ?? problem.detail}
@@ -158,8 +203,8 @@ export function GatewayForm({ config, fetchModels, onSubmit, onCancel, submittin
       <Field
         label={content.modelLabel}
         htmlFor="model"
-        hint={manualModelEntry ? content.modelManualHint : undefined}
-        error={fieldError("modelId")}
+        hint={modelHint}
+        error={modelError}
       >
         <ModelSelector
           id="model"
@@ -167,6 +212,9 @@ export function GatewayForm({ config, fetchModels, onSubmit, onCancel, submittin
           value={form.values.modelId}
           models={models}
           loading={modelsLoading}
+          manualPlaceholder={modelExample ? content.example(modelExample) : ""}
+          invalid={modelError !== undefined}
+          describedBy={fieldDescriptionId("model", modelError, modelHint)}
           onChange={(value) => form.setField("modelId", value)}
         />
       </Field>
@@ -200,7 +248,7 @@ export function GatewayForm({ config, fetchModels, onSubmit, onCancel, submittin
       <Field
         label={content.credentialsLabel}
         htmlFor="credentials-add-button"
-        hint={config ? content.credentialsEmptyNote : undefined}
+        hint={credentialsHint === "" ? undefined : credentialsHint}
         error={credentialsError}
       >
         <CredentialsEditor
@@ -208,7 +256,18 @@ export function GatewayForm({ config, fetchModels, onSubmit, onCancel, submittin
           onChange={(value) => form.setField("credentials", value)}
           onIncompleteCountChange={handleIncompleteCountChange}
           onDuplicateCountChange={handleDuplicateCountChange}
+          onKeysChange={handleKeysChange}
+          keyPlaceholder={
+            expectedCredentialKeys?.[0] === undefined
+              ? undefined
+              : content.example(expectedCredentialKeys[0])
+          }
         />
+        {unexpectedCredentialKeys.length > 0 ? (
+          <p className="field__warning" role="status">
+            {content.credentialsUnexpectedKeysWarning(unexpectedCredentialKeys, form.values.providerType)}
+          </p>
+        ) : null}
       </Field>
 
       <div className="gateway-form__actions">

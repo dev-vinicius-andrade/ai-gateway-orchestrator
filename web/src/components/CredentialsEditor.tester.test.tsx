@@ -41,6 +41,6 @@ describe("CredentialsEditor tester", () => {
     await user.tab();
     expect(screen.getByLabelText("Value")).toHaveFocus();
     await user.tab();
-    expect(screen.getByRole("button", { name: "Remove" })).toHaveFocus();
+    expect(screen.getByRole("button", { name: "Remove credential row 1" })).toHaveFocus();
   });
 });

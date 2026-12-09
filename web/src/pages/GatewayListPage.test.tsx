@@ -50,7 +50,7 @@ function mockHook(overrides: Partial<ReturnType<typeof useGatewayConfigs>> = {})
     move: vi.fn(),
     moveTop: vi.fn(),
     retryLastMove: vi.fn(),
-    remove: vi.fn(),
+    remove: vi.fn().mockResolvedValue(true),
     ...overrides,
   };
   vi.mocked(useGatewayConfigs).mockReturnValue(base);
@@ -147,7 +147,7 @@ describe("GatewayListPage", () => {
   });
 
   it("shows the confirm dialog on delete, cancels, then deletes on confirm", async () => {
-    const remove = vi.fn();
+    const remove = vi.fn().mockResolvedValue(true);
     mockHook({
       isLoading: false,
       items: [config()],
@@ -223,7 +223,7 @@ describe("GatewayListPage", () => {
   });
 
   it("traps Tab inside the delete dialog and restores focus to the delete trigger on close", async () => {
-    const remove = vi.fn();
+    const remove = vi.fn().mockResolvedValue(true);
     mockHook({ isLoading: false, items: [config()], remove });
     renderPage();
 

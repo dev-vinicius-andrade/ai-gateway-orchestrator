@@ -12,7 +12,7 @@ Primary user (inferred — init interview timed out, user AFK): Vinicius, a soft
 
 ## Product Purpose
 
-Manager UI for the AI Gateway Orchestrator backend: register AI gateways (Anthropic subscription, generic API-key providers), order them by priority (1 = highest, N = lowest), pick the model, effort level and ultra mode per gateway. The backend routes prompts through gateways in that order, failing over with context summarization. Success: changing routing takes seconds and is obviously correct on screen.
+Manager UI for the AI Gateway Orchestrator backend: register AI gateways (Anthropic subscription, generic API-key providers), order them by priority (1 = highest, N = lowest), pick the model, effort level and ultra mode per gateway. The backend routes prompts through gateways in that order, failing over with context summarization. The UI also shows each gateway's probed status, the routing history (which gateway served each prompt and which attempts failed), and a playground to send a test prompt through the chain. Success: changing routing takes seconds and is obviously correct on screen.
 
 ## Positioning
 
@@ -24,9 +24,12 @@ Served by the .NET 11 API (port 8080 in docker-compose; Vite dev proxy in develo
 
 ## Capabilities and Constraints
 
-- Gateway CRUD; priority reorder (integer ≥ 1); model listing per provider when supported; effort levels low/medium/high/max; ultra mode flag.
-- Contract facts the UI must preserve: credentials are write-only (API never returns them; sending empty credentials wipes stored ones); providerType is create-only (PUT has no field).
-- No routing-status/health endpoint exists yet — dashboard status is derived (placeholder "configured").
+- Gateway CRUD; priority reorder (integer ≥ 1); effort levels low/medium/high/max; ultra mode flag.
+- Model listing: the edit form lists models with that gateway's own stored credentials, falling back to the provider-type list, then to manual entry.
+- Pages: Dashboard, Gateways (list, create, edit), History (GET /api/routing-history), Playground (POST /api/prompts).
+- Contract facts the UI must preserve: credentials are write-only (API never returns them; sending empty credentials wipes stored ones); providerType is create-only (PUT has no field), and older rows may carry a provider type the UI does not know — it is shown as-is.
+- Expected credential keys: anthropic-subscription reads oauthAccessToken; api-key reads baseUrl and apiKey. Other keys are saved but warned about.
+- Status comes from GET /api/gateway-configurations/{id}/status, which probes the provider with that gateway's credentials: reachable / unreachable / unknown, with a short safe detail when not reachable.
 - ASSUMPTION (unconfirmed): single user, no auth in front — homelab network exposure only.
 
 ## Evidence on Hand
@@ -43,4 +46,4 @@ Served by the .NET 11 API (port 8080 in docker-compose; Vite dev proxy in develo
 
 ## Accessibility & Inclusion
 
-ASSUMPTION (unconfirmed — user AFK): WCAG AA contrast and full keyboard operability are the bar. Known gap to close in polish: the delete confirm dialog has no focus trap.
+ASSUMPTION (unconfirmed — user AFK): WCAG AA contrast and full keyboard operability are the bar, from a 375px phone width up. The delete confirm dialog traps focus. Known gap: unsaved form changes are guarded only against reload / tab close (beforeunload); in-app navigation needs a data router before react-router's useBlocker can warn.

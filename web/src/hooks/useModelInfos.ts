@@ -1,4 +1,4 @@
-import type { ModelInfo, ProviderType } from "../api/types";
+import type { ModelInfo } from "../api/types";
 import { useAsync } from "./useAsync";
 
 /**
@@ -6,8 +6,8 @@ import { useAsync } from "./useAsync";
  * An empty list or a failed fetch falls back to manual entry (empty list).
  */
 export function useModelInfos(
-  providerType: ProviderType,
-  fetchModels: (providerType: ProviderType) => Promise<ModelInfo[]>,
+  providerType: string,
+  fetchModels: (providerType: string) => Promise<ModelInfo[]>,
 ): { models: ModelInfo[]; loading: boolean } {
   const { state } = useAsync(() => fetchModels(providerType), providerType);
 

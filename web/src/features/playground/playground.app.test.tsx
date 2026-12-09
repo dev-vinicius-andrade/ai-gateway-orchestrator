@@ -160,7 +160,7 @@ describe("Playground result", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("No gateways are configured.");
     expect(screen.getByRole("link", { name: "Add a gateway" })).toHaveAttribute(
       "href",
-      "/gateways",
+      "/gateways/new",
     );
     expect(screen.queryByRole("link", { name: "See what failed" })).not.toBeInTheDocument();
   });

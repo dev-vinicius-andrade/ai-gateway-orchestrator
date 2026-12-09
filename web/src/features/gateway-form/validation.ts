@@ -15,7 +15,8 @@ export type GatewayFormErrors = Partial<Record<GatewayFormField, string>>;
 
 export interface GatewayFormValues {
   name: string;
-  providerType: ProviderType;
+  /** A ProviderType on create; edit keeps whatever the stored row carries. */
+  providerType: string;
   /** Kept as text so invalid input can be surfaced to the user. */
   priority: string;
   modelId: string;
@@ -24,11 +25,20 @@ export interface GatewayFormValues {
   credentials: Credentials;
 }
 
-export function makeInitialValues(): GatewayFormValues {
+export function isProviderType(value: string): value is ProviderType {
+  return (PROVIDER_TYPES as readonly string[]).includes(value);
+}
+
+/** Default priority for a new gateway: after the lowest-priority one. */
+export function nextDefaultPriority(configs: readonly { priority: number }[]): number {
+  return configs.reduce((highest, config) => Math.max(highest, config.priority), 0) + 1;
+}
+
+export function makeInitialValues(priority = 1): GatewayFormValues {
   return {
     name: "",
     providerType: "anthropic-subscription",
-    priority: "1",
+    priority: String(priority),
     modelId: "",
     effortLevel: "medium",
     ultraMode: false,
@@ -37,7 +47,7 @@ export function makeInitialValues(): GatewayFormValues {
 }
 
 export function valuesFromConfig(config: {
-  providerType: ProviderType;
+  providerType: string;
   name: string;
   priority: number;
   modelId: string;
@@ -71,7 +81,15 @@ export function credentialRowsError(issues: CredentialRowIssues): string | undef
   return undefined;
 }
 
-export function validateGatewayForm(values: GatewayFormValues): GatewayFormErrors {
+export interface GatewayFormValidationOptions {
+  /** Edit mode: providerType is read-only, so an unknown stored value is not an error. */
+  providerLocked?: boolean;
+}
+
+export function validateGatewayForm(
+  values: GatewayFormValues,
+  { providerLocked = false }: GatewayFormValidationOptions = {},
+): GatewayFormErrors {
   const errors: GatewayFormErrors = {};
 
   if (values.name.trim() === "") errors.name = content.validation.nameRequired;
@@ -85,7 +103,7 @@ export function validateGatewayForm(values: GatewayFormValues): GatewayFormError
   if (!EFFORT_LEVELS.includes(values.effortLevel)) {
     errors.effortLevel = content.validation.effortInvalid;
   }
-  if (!PROVIDER_TYPES.includes(values.providerType)) {
+  if (!providerLocked && !isProviderType(values.providerType)) {
     errors.providerType = content.validation.providerInvalid;
   }
 

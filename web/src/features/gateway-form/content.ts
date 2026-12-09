@@ -15,8 +15,15 @@ export const gatewayFormContent = {
   priorityHint: "1 is the highest priority; whole numbers only.",
   modelLabel: "Model",
   modelLoadingLabel: "Loading models",
-  modelManualHint:
-    "No model list available — enter the model ID manually (e.g. claude-fable-5-2).",
+  modelManualHint: (example: string | undefined) =>
+    example === undefined
+      ? "No model list available — enter the model ID manually."
+      : `No model list available — enter the model ID manually (e.g. ${example}).`,
+  /** Manual-entry model example per provider type; unknown types get none. */
+  modelExamples: {
+    "anthropic-subscription": "claude-fable-5-2",
+    "api-key": "gpt-4o-mini",
+  } as Readonly<Record<string, string>>,
   modelManualLabel: "Model ID (manual entry)",
   effortLabel: "Effort level",
   ultraModeLabel: "Ultra mode",
@@ -25,6 +32,16 @@ export const gatewayFormContent = {
   credentialsLabel: "Credentials",
   credentialsEmptyNote:
     "Stored credentials are never displayed. Saving replaces all stored credentials with the rows entered here — leave every row empty to keep the stored credentials.",
+  /** Credential keys each provider type reads; unknown types get no hint. */
+  credentialKeys: {
+    "anthropic-subscription": ["oauthAccessToken"],
+    "api-key": ["baseUrl", "apiKey"],
+  } as Readonly<Record<string, readonly string[]>>,
+  credentialsExpectedKeysHint: (keys: readonly string[]) =>
+    `Expected keys: ${keys.join(", ")}.`,
+  example: (value: string) => `e.g. ${value}`,
+  credentialsUnexpectedKeysWarning: (keys: readonly string[], providerType: string) =>
+    `${providerType} does not use ${keys.join(", ")}. ${keys.length === 1 ? "It" : "They"} will still be saved.`,
   credentialsAddLabel: "Add credential",
   credentialsRemoveLabel: "Remove",
   credentialsKeyPlaceholder: "Key (e.g. apiKey)",

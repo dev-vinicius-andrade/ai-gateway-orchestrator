@@ -131,9 +131,10 @@ export function useGatewayConfigs(client: GatewayConfigClient = apiClient) {
     else await move(last.id, last.direction);
   }, [busyId, move, moveTop]);
 
+  /** Resolves true only when the gateway was deleted by this call. */
   const remove = useCallback(
-    async (id: string) => {
-      if (busyId !== null) return;
+    async (id: string): Promise<boolean> => {
+      if (busyId !== null) return false;
 
       setBusyId(id);
       setActionError(null);
@@ -146,6 +147,7 @@ export function useGatewayConfigs(client: GatewayConfigClient = apiClient) {
             current?.filter((config) => config.id !== id) ?? null,
         );
         reload();
+        return true;
       } catch (error) {
         if (error instanceof ApiError && error.status === 404) {
           setMissingGatewayNotice(true);
@@ -153,6 +155,7 @@ export function useGatewayConfigs(client: GatewayConfigClient = apiClient) {
         } else {
           setActionError(messageOf(error));
         }
+        return false;
       } finally {
         setBusyId(null);
       }
