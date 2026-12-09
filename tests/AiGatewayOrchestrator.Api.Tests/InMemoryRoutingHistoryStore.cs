@@ -22,8 +22,14 @@ public sealed class InMemoryRoutingHistoryStore : IRoutingHistoryStore
     /// <summary>The limit of the last read, to assert what the API asked for.</summary>
     public RoutingHistoryLimit? LastLimit { get; private set; }
 
+    /// <summary>When set, <see cref="AddAsync"/> throws, to simulate an unavailable store.</summary>
+    public bool FailWrites { get; set; }
+
     public Task AddAsync(RoutingHistoryEntry entry, CancellationToken cancellationToken = default)
     {
+        if (FailWrites)
+            throw new InvalidOperationException("history store unavailable");
+
         lock (_gate)
             _entries.Add(entry);
 

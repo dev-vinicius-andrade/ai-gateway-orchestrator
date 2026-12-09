@@ -11,7 +11,7 @@ public sealed class PromptApplicationService(IRoutingEngine routingEngine) : IPr
         ArgumentNullException.ThrowIfNull(request);
 
         var prompt = (GatewayPrompt)request;
-        var response = await routingEngine.RouteAsync(prompt, cancellationToken);
-        return (PromptResponse)response;
+        var result = await routingEngine.RouteAsync(prompt, cancellationToken);
+        return (PromptResponse)result;
     }
 }

@@ -49,6 +49,9 @@ public sealed class PromptsEndpointTests
         Assert.Equal("4", body.RootElement.GetProperty("content").GetString());
         Assert.Equal("model-primary", body.RootElement.GetProperty("modelUsed").GetString());
         Assert.Equal(7, body.RootElement.GetProperty("tokensUsed").GetInt32());
+        Assert.Equal("config-primary", body.RootElement.GetProperty("servedByGatewayName").GetString());
+        Assert.Equal(1, body.RootElement.GetProperty("attempts").GetInt32());
+        Assert.Equal(Assert.Single(factory.History.Entries).Id, body.RootElement.GetProperty("historyEntryId").GetGuid());
         Assert.NotNull(received);
         Assert.Equal("what is 2+2?", received.Content);
         Assert.Equal([new ChatMessage("system", "be brief"), new ChatMessage("user", "what is 2+2?")], received.Messages);
@@ -80,6 +83,9 @@ public sealed class PromptsEndpointTests
         using var body = await ReadJsonAsync(response);
         Assert.Equal("four", body.RootElement.GetProperty("content").GetString());
         Assert.Equal("model-secondary", body.RootElement.GetProperty("modelUsed").GetString());
+        Assert.Equal("config-secondary", body.RootElement.GetProperty("servedByGatewayName").GetString());
+        Assert.Equal(2, body.RootElement.GetProperty("attempts").GetInt32());
+        Assert.Equal(Assert.Single(factory.History.Entries).Id, body.RootElement.GetProperty("historyEntryId").GetGuid());
         Assert.NotNull(secondReceived);
         // [caller system prompt, failure notice, summary (system), latest user question verbatim]
         Assert.Equal(4, secondReceived.Messages.Count);
@@ -90,6 +96,25 @@ public sealed class PromptsEndpointTests
         Assert.Equal(new ChatMessage("user", "what is 2+2?"), secondReceived.Messages[3]);
         Assert.Equal("model-secondary", secondReceived.ModelId);
         Assert.Same(SecondCredentials, secondReceived.Credentials);
+    }
+
+    [Fact]
+    public async Task Post_HistoryStoreFails_Returns200WithNullHistoryEntryId()
+    {
+        using var factory = new GatewayApiFactory();
+        factory.History.FailWrites = true;
+        factory.AddProvider("primary").RespondsWith(_ => new GatewayResponse("4", "model-primary", 7));
+        factory.UseConfigurations(GatewayApiFactory.CreateConfiguration("primary", 1, "model-primary", FirstCredentials));
+        using var client = factory.CreateAuthenticatedClient();
+
+        using var response = await client.PostAsJsonAsync(Route, ValidRequest);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        using var body = await ReadJsonAsync(response);
+        Assert.Equal("4", body.RootElement.GetProperty("content").GetString());
+        Assert.Equal("config-primary", body.RootElement.GetProperty("servedByGatewayName").GetString());
+        Assert.Equal(1, body.RootElement.GetProperty("attempts").GetInt32());
+        Assert.Equal(JsonValueKind.Null, body.RootElement.GetProperty("historyEntryId").ValueKind);
     }
 
     [Fact]

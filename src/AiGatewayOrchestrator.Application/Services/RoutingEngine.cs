@@ -1,4 +1,5 @@
 using AiGatewayOrchestrator.Application.Interfaces;
+using AiGatewayOrchestrator.Application.Models;
 using AiGatewayOrchestrator.Domain.Entities;
 using AiGatewayOrchestrator.Domain.Exceptions;
 using AiGatewayOrchestrator.Domain.Interfaces;
@@ -21,7 +22,7 @@ public sealed class RoutingEngine(
     TimeProvider timeProvider,
     ILogger<RoutingEngine> logger) : IRoutingEngine
 {
-    public async Task<GatewayResponse> RouteAsync(GatewayPrompt prompt, CancellationToken cancellationToken = default)
+    public async Task<RoutingResult> RouteAsync(GatewayPrompt prompt, CancellationToken cancellationToken = default)
     {
         var occurredAt = timeProvider.GetUtcNow();
         var startedAt = timeProvider.GetTimestamp();
@@ -29,9 +30,9 @@ public sealed class RoutingEngine(
         var configurations = await LoadConfigurationsAsync(cancellationToken);
         EnsureAnyConfigured(configurations);
         var run = await TryProvidersInPriorityOrderAsync(configurations, prompt, cancellationToken);
-        await RecordHistoryAsync(run.ToHistoryEntry(occurredAt, timeProvider.GetElapsedTime(startedAt)), cancellationToken);
+        var historyEntryId = await RecordHistoryAsync(run.ToHistoryEntry(occurredAt, timeProvider.GetElapsedTime(startedAt)), cancellationToken);
 
-        return run.Response ?? throw new AllGatewaysFailedException(run.Failures);
+        return run.ToResult(historyEntryId) ?? throw new AllGatewaysFailedException(run.Failures);
     }
 
     private Task<IReadOnlyList<GatewayConfiguration>> LoadConfigurationsAsync(CancellationToken cancellationToken) =>
@@ -120,14 +121,16 @@ public sealed class RoutingEngine(
     }
 
     // History is best effort: a failing store must never replace the prompt's own outcome.
-    private async Task RecordHistoryAsync(RoutingHistoryEntry entry, CancellationToken cancellationToken)
+    // Returns the recorded entry's id, or null when nothing was recorded.
+    private async Task<Guid?> RecordHistoryAsync(RoutingHistoryEntry entry, CancellationToken cancellationToken)
     {
         if (cancellationToken.IsCancellationRequested)
-            return;
+            return null;
 
         try
         {
             await historyStore.AddAsync(entry, cancellationToken);
+            return entry.Id;
         }
         catch (Exception ex)
         {
@@ -135,6 +138,7 @@ public sealed class RoutingEngine(
                 ex,
                 "Recording routing history entry {RoutingHistoryEntryId} failed; the prompt outcome is unaffected",
                 entry.Id);
+            return null;
         }
     }
 
@@ -157,6 +161,11 @@ public sealed class RoutingEngine(
             (Response, ServedBy) is ({ } response, { } servedBy)
                 ? RoutingHistoryEntry.Served(occurredAt, duration, Attempts, servedBy, response)
                 : RoutingHistoryEntry.Failed(occurredAt, duration, Attempts);
+
+        public RoutingResult? ToResult(Guid? historyEntryId) =>
+            (Response, ServedBy) is ({ } response, { } servedBy)
+                ? new RoutingResult(response, servedBy.Name, Attempts.Count, historyEntryId)
+                : null;
     }
 
     private sealed record ProviderOutcome(RoutingAttempt Attempt, GatewayResponse? Response, string? FailoverReason)

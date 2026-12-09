@@ -14,10 +14,11 @@ public sealed class RoutingHistoryController(IRoutingHistoryService service) : C
     [ProducesResponseType(typeof(IReadOnlyList<RoutingHistoryEntryResponse>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
     public async Task<IActionResult> GetRecentAsync(
-        [FromQuery] int limit = RoutingHistoryLimit.DefaultValue,
+        [FromQuery] int? limit = null,
         CancellationToken cancellationToken = default)
     {
-        var entries = await service.GetRecentAsync(limit, cancellationToken);
+        // Nullable so an empty "?limit=" binds to null and falls back to the default.
+        var entries = await service.GetRecentAsync(limit ?? RoutingHistoryLimit.DefaultValue, cancellationToken);
         return Ok(entries);
     }
 }

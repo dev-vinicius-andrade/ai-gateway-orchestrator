@@ -126,7 +126,9 @@ public sealed class RoutingEngineTests
 
         var result = await CreateSut().RouteAsync(CreatePrompt());
 
-        Assert.Equal(expectedResponse, result);
+        Assert.Equal(expectedResponse, result.Response);
+        Assert.Equal("config-openai", result.ServedByGatewayName);
+        Assert.Equal(1, result.Attempts);
     }
 
     [Fact]
@@ -151,7 +153,9 @@ public sealed class RoutingEngineTests
 
         var result = await CreateSut().RouteAsync(CreatePrompt());
 
-        Assert.Equal(expectedResponse, result);
+        Assert.Equal(expectedResponse, result.Response);
+        Assert.Equal("config-anthropic", result.ServedByGatewayName);
+        Assert.Equal(2, result.Attempts);
         await _summarizer.Received(1).SummarizeAsync(
             Arg.Any<IReadOnlyList<ChatMessage>>(),
             "openai",
@@ -201,7 +205,8 @@ public sealed class RoutingEngineTests
 
         var result = await CreateSut().RouteAsync(CreatePrompt());
 
-        Assert.Equal(expectedResponse, result);
+        Assert.Equal(expectedResponse, result.Response);
+        Assert.Equal(2, result.Attempts);
         await _summarizer.DidNotReceive().SummarizeAsync(
             Arg.Any<IReadOnlyList<ChatMessage>>(),
             Arg.Any<string>(),

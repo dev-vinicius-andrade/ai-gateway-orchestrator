@@ -110,6 +110,18 @@ public sealed class RoutingHistoryEndpointTests
         Assert.Equal(RoutingHistoryLimit.From(50), factory.History.LastLimit);
     }
 
+    [Fact]
+    public async Task Get_EmptyLimit_AsksForDefault50()
+    {
+        using var factory = new GatewayApiFactory();
+        using var client = factory.CreateAuthenticatedClient();
+
+        using var response = await client.GetAsync($"{Route}?limit=");
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(RoutingHistoryLimit.From(50), factory.History.LastLimit);
+    }
+
     [Theory]
     [InlineData(1)]
     [InlineData(200)]
@@ -135,7 +147,6 @@ public sealed class RoutingHistoryEndpointTests
     [InlineData("1000")]
     [InlineData("abc")]
     [InlineData("1.5")]
-    [InlineData("")]
     public async Task Get_InvalidLimit_Returns400ProblemDetails(string limit)
     {
         using var factory = new GatewayApiFactory();

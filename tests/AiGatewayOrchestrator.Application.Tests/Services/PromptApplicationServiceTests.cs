@@ -1,5 +1,6 @@
 using AiGatewayOrchestrator.Application.DTOs;
 using AiGatewayOrchestrator.Application.Interfaces;
+using AiGatewayOrchestrator.Application.Models;
 using AiGatewayOrchestrator.Application.Services;
 using AiGatewayOrchestrator.Domain.Exceptions;
 using AiGatewayOrchestrator.Domain.Records;
@@ -10,6 +11,8 @@ namespace AiGatewayOrchestrator.Application.Tests.Services;
 
 public sealed class PromptApplicationServiceTests
 {
+    private static readonly Guid HistoryEntryId = Guid.Parse("0193a1b2-0000-7000-8000-000000000001");
+
     private readonly IRoutingEngine _routingEngine = Substitute.For<IRoutingEngine>();
 
     private PromptApplicationService CreateSut() => new(_routingEngine);
@@ -22,7 +25,7 @@ public sealed class PromptApplicationServiceTests
     {
         GatewayPrompt? routed = null;
         _routingEngine.RouteAsync(Arg.Do<GatewayPrompt>(prompt => routed = prompt), Arg.Any<CancellationToken>())
-            .Returns(new GatewayResponse("answer", "model-x", 42));
+            .Returns(new RoutingResult(new GatewayResponse("answer", "model-x", 42), "Backup", 2, HistoryEntryId));
         var request = CreateRequest(
             new PromptMessageRequest { Role = "system", Content = "be brief" },
             new PromptMessageRequest { Role = "user", Content = "question" });
@@ -32,6 +35,9 @@ public sealed class PromptApplicationServiceTests
         Assert.Equal("answer", response.Content);
         Assert.Equal("model-x", response.ModelUsed);
         Assert.Equal(42, response.TokensUsed);
+        Assert.Equal("Backup", response.ServedByGatewayName);
+        Assert.Equal(2, response.Attempts);
+        Assert.Equal(HistoryEntryId, response.HistoryEntryId);
         Assert.NotNull(routed);
         Assert.Equal("question", routed.Content);
         Assert.Equal([new ChatMessage("system", "be brief"), new ChatMessage("user", "question")], routed.Messages);
@@ -42,11 +48,22 @@ public sealed class PromptApplicationServiceTests
     {
         using var cts = new CancellationTokenSource();
         _routingEngine.RouteAsync(Arg.Any<GatewayPrompt>(), Arg.Any<CancellationToken>())
-            .Returns(new GatewayResponse("answer", "model-x", 1));
+            .Returns(new RoutingResult(new GatewayResponse("answer", "model-x", 1), "Primary", 1, HistoryEntryId));
 
         await CreateSut().SendAsync(CreateRequest(new PromptMessageRequest { Role = "user", Content = "hi" }), cts.Token);
 
         await _routingEngine.Received(1).RouteAsync(Arg.Any<GatewayPrompt>(), cts.Token);
+    }
+
+    [Fact]
+    public async Task SendAsync_HistoryNotRecorded_MapsNullHistoryEntryId()
+    {
+        _routingEngine.RouteAsync(Arg.Any<GatewayPrompt>(), Arg.Any<CancellationToken>())
+            .Returns(new RoutingResult(new GatewayResponse("answer", "model-x", 1), "Primary", 1, HistoryEntryId: null));
+
+        var response = await CreateSut().SendAsync(CreateRequest(new PromptMessageRequest { Role = "user", Content = "hi" }));
+
+        Assert.Null(response.HistoryEntryId);
     }
 
     [Fact]

@@ -229,7 +229,27 @@ public sealed class RoutingEngineHistoryTests
 
         var result = await CreateSut().RouteAsync(CreatePrompt());
 
-        Assert.Same(expected, result);
+        Assert.Same(expected, result.Response);
+        Assert.Null(result.HistoryEntryId);
+        Assert.Equal("Only", result.ServedByGatewayName);
+        Assert.Equal(1, result.Attempts);
+    }
+
+    [Fact]
+    public async Task RouteAsync_Served_ReturnsRecordedHistoryEntryIdAndAttemptCount()
+    {
+        var first = CreateConfig("anthropic", 1, "First");
+        var second = CreateConfig("openai", 2, "Second");
+        UseConfigurations(first, second);
+        AddFailingProvider("anthropic", new TestProviderException("down"));
+        AddProvider("openai", new GatewayResponse("answer", "gpt-4o", 5));
+
+        var result = await CreateSut().RouteAsync(CreatePrompt());
+
+        var entry = Assert.Single(_recorded);
+        Assert.Equal(entry.Id, result.HistoryEntryId);
+        Assert.Equal("Second", result.ServedByGatewayName);
+        Assert.Equal(2, result.Attempts);
     }
 
     [Fact]
@@ -256,7 +276,8 @@ public sealed class RoutingEngineHistoryTests
 
         var result = await CreateSut().RouteAsync(CreatePrompt());
 
-        Assert.Same(expected, result);
+        Assert.Same(expected, result.Response);
+        Assert.Null(result.HistoryEntryId);
     }
 
     [Fact]
