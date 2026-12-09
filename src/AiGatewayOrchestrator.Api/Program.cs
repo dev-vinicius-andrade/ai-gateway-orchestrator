@@ -13,6 +13,7 @@ builder.Services.AddScoped<IGatewayConfigurationApplicationService, GatewayConfi
 builder.Services.AddScoped<IRoutingEngine, RoutingEngine>();
 builder.Services.AddScoped<IContextSummarizer, ContextSummarizer>();
 builder.Services.AddScoped<IGatewayRoutingStatusService, GatewayRoutingStatusService>();
+builder.Services.AddScoped<IPromptApplicationService, PromptApplicationService>();
 
 builder.Services.AddExceptionHandler<DomainExceptionHandler>();
 builder.Services.AddProblemDetails();

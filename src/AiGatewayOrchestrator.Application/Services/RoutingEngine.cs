@@ -14,11 +14,18 @@ public sealed class RoutingEngine(
     public async Task<GatewayResponse> RouteAsync(GatewayPrompt prompt, CancellationToken cancellationToken = default)
     {
         var configurations = await LoadConfigurationsAsync(cancellationToken);
+        EnsureAnyConfigured(configurations);
         return await TryProvidersInPriorityOrderAsync(configurations, prompt, cancellationToken);
     }
 
     private Task<IReadOnlyList<GatewayConfiguration>> LoadConfigurationsAsync(CancellationToken cancellationToken) =>
         configurationRepository.GetAllOrderedByPriorityAsync(cancellationToken);
+
+    private static void EnsureAnyConfigured(IReadOnlyList<GatewayConfiguration> configurations)
+    {
+        if (configurations.Count == 0)
+            throw new NoGatewaysConfiguredException();
+    }
 
     private async Task<GatewayResponse> TryProvidersInPriorityOrderAsync(
         IReadOnlyList<GatewayConfiguration> configurations,
@@ -76,6 +83,7 @@ public sealed class RoutingEngine(
             ModelId = config.ModelId,
             EffortLevel = config.EffortLevel,
             UltraMode = config.UltraMode,
+            Credentials = config.Credentials,
         };
 
     private async Task<GatewayPrompt> BuildFallbackPromptAsync(

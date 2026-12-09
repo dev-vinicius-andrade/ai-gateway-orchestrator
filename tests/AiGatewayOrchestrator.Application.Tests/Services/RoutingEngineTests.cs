@@ -25,7 +25,8 @@ public sealed class RoutingEngineTests
     private static GatewayConfiguration CreateConfig(
         string providerType = "openai",
         int priority = 1,
-        string modelId = "gpt-4") =>
+        string modelId = "gpt-4",
+        IReadOnlyDictionary<string, string>? credentials = null) =>
         GatewayConfiguration.Create(
             $"config-{providerType}",
             providerType,
@@ -33,7 +34,79 @@ public sealed class RoutingEngineTests
             modelId,
             EffortLevel.Medium,
             false,
-            new Dictionary<string, string>());
+            credentials ?? new Dictionary<string, string>());
+
+    private static IGatewayProvider CreateProvider(string providerType, Func<GatewayPrompt, GatewayResponse> respond)
+    {
+        var provider = Substitute.For<IGatewayProvider>();
+        provider.CanHandle(providerType).Returns(true);
+        provider.SendPromptAsync(Arg.Any<GatewayPrompt>(), Arg.Any<CancellationToken>())
+            .Returns(callInfo => respond(callInfo.ArgAt<GatewayPrompt>(0)));
+        return provider;
+    }
+
+    [Fact]
+    public async Task RouteAsync_PassesConfigurationCredentialsToProvider()
+    {
+        var credentials = new Dictionary<string, string> { ["apiKey"] = "key-1", ["baseUrl"] = "https://one.test" };
+        var config = CreateConfig("openai", credentials: credentials);
+        GatewayPrompt? received = null;
+        _providers.Add(CreateProvider("openai", prompt =>
+        {
+            received = prompt;
+            return new GatewayResponse("ok", "gpt-4", 1);
+        }));
+        _repository.GetAllOrderedByPriorityAsync(Arg.Any<CancellationToken>())
+            .Returns(new List<GatewayConfiguration> { config });
+
+        await CreateSut().RouteAsync(CreatePrompt());
+
+        Assert.NotNull(received);
+        Assert.Same(config.Credentials, received.Credentials);
+        Assert.Equal(config.ModelId, received.ModelId);
+    }
+
+    [Fact]
+    public async Task RouteAsync_AfterFailover_EachProviderReceivesItsOwnConfigurationCredentials()
+    {
+        var firstCredentials = new Dictionary<string, string> { ["oauthAccessToken"] = "token-first" };
+        var secondCredentials = new Dictionary<string, string> { ["apiKey"] = "key-second", ["baseUrl"] = "https://two.test" };
+        var config1 = CreateConfig("anthropic", 1, "claude-3", firstCredentials);
+        var config2 = CreateConfig("openai", 2, "gpt-4", secondCredentials);
+        GatewayPrompt? firstReceived = null;
+        GatewayPrompt? secondReceived = null;
+        _providers.Add(CreateProvider("anthropic", prompt =>
+        {
+            firstReceived = prompt;
+            throw new InvalidOperationException("down");
+        }));
+        _providers.Add(CreateProvider("openai", prompt =>
+        {
+            secondReceived = prompt;
+            return new GatewayResponse("ok", "gpt-4", 1);
+        }));
+        _repository.GetAllOrderedByPriorityAsync(Arg.Any<CancellationToken>())
+            .Returns(new List<GatewayConfiguration> { config1, config2 });
+        _summarizer.SummarizeAsync(Arg.Any<IReadOnlyList<ChatMessage>>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(callInfo => callInfo.ArgAt<IReadOnlyList<ChatMessage>>(0));
+
+        await CreateSut().RouteAsync(CreatePrompt());
+
+        Assert.NotNull(firstReceived);
+        Assert.NotNull(secondReceived);
+        Assert.Same(config1.Credentials, firstReceived.Credentials);
+        Assert.Same(config2.Credentials, secondReceived.Credentials);
+        Assert.Equal("gpt-4", secondReceived.ModelId);
+    }
+
+    [Fact]
+    public async Task RouteAsync_ThrowsNoGatewaysConfiguredWhenNoConfigurationsExist()
+    {
+        _repository.GetAllOrderedByPriorityAsync(Arg.Any<CancellationToken>())
+            .Returns(new List<GatewayConfiguration>());
+
+        await Assert.ThrowsAsync<NoGatewaysConfiguredException>(() => CreateSut().RouteAsync(CreatePrompt()));
+    }
 
     [Fact]
     public async Task RouteAsync_ReturnsResponseOnFirstSuccess()

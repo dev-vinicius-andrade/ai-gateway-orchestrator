@@ -6,4 +6,5 @@
   <Project Path="tests/AiGatewayOrchestrator.Domain.Tests/AiGatewayOrchestrator.Domain.Tests.csproj" />
   <Project Path="tests/AiGatewayOrchestrator.Application.Tests/AiGatewayOrchestrator.Application.Tests.csproj" />
   <Project Path="tests/AiGatewayOrchestrator.Infrastructure.Tests/AiGatewayOrchestrator.Infrastructure.Tests.csproj" />
+  <Project Path="tests/AiGatewayOrchestrator.Api.Tests/AiGatewayOrchestrator.Api.Tests.csproj" />
 </Solution>

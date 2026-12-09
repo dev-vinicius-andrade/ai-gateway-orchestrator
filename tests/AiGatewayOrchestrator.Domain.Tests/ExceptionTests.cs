@@ -53,4 +53,22 @@ public sealed class ExceptionTests
         Assert.Equal(2, ex.Failures.Count);
         Assert.IsAssignableFrom<DomainException>(ex);
     }
+
+    [Fact]
+    public void NoGatewaysConfiguredException_IsDomainException()
+    {
+        var ex = new NoGatewaysConfiguredException();
+
+        Assert.Contains("No gateway configurations", ex.Message);
+        Assert.IsAssignableFrom<DomainException>(ex);
+    }
+
+    [Fact]
+    public void InvalidPromptException_CarriesReason()
+    {
+        var ex = new InvalidPromptException("bad conversation");
+
+        Assert.Equal("bad conversation", ex.Message);
+        Assert.IsAssignableFrom<DomainException>(ex);
+    }
 }
