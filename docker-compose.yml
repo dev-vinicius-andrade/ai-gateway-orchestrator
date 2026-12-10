@@ -24,7 +24,11 @@ services:
     environment:
       ConnectionStrings__GatewayDb: "Host=postgres;Port=5432;Database=aigateway;Username=aigateway;Password=aigateway_dev"
       ASPNETCORE_ENVIRONMENT: Development
-      Auth__ApiKey: ${GATEWAY_API_KEY:-dev-local-key}
+      # Optional legacy key, accepted like a managed API key. New installs leave it unset:
+      # the first-run setup page creates the admin and the first key.
+      Auth__ApiKey: ${GATEWAY_API_KEY:-}
+      Auth__SessionDays: ${Auth__SessionDays:-7}
+      Auth__ResetAdmin: ${Auth__ResetAdmin:-false}
       DataProtection__KeysPath: /keys
       Summarization__BaseUrl: ${Summarization__BaseUrl:-}
       Summarization__ApiKey: ${Summarization__ApiKey:-}
@@ -47,8 +51,6 @@ services:
     build: ./web
     ports:
       - "${WEB_HOST_PORT:-3000}:80"
-    environment:
-      GATEWAY_API_KEY: ${GATEWAY_API_KEY:-dev-local-key}
     depends_on:
       - api
 

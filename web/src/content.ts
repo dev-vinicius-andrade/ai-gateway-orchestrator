@@ -10,6 +10,7 @@ export const content = {
   navHistory: "History",
   navPlayground: "Playground",
   navCompatibility: "Compatibility",
+  navKeys: "Keys",
   placeholderNotice: "Page coming in the next wave of work packages.",
   spinnerDefaultLabel: "Loading",
   retryLabel: "Retry",

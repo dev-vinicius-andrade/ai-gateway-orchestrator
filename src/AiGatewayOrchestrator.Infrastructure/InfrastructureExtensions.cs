@@ -4,6 +4,7 @@ using AiGatewayOrchestrator.Infrastructure.Compatibility;
 using AiGatewayOrchestrator.Infrastructure.Configuration;
 using AiGatewayOrchestrator.Infrastructure.Persistence;
 using AiGatewayOrchestrator.Infrastructure.Providers;
+using AiGatewayOrchestrator.Infrastructure.Security;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
@@ -23,6 +24,10 @@ public static class InfrastructureExtensions
         services.AddCredentialProtection(configuration);
         services.AddScoped<IGatewayConfigurationRepository, PostgresGatewayConfigurationRepository>();
         services.AddScoped<IRoutingHistoryStore, PostgresRoutingHistoryStore>();
+        services.AddScoped<IAdminUserRepository, PostgresAdminUserRepository>();
+        services.AddScoped<IApiKeyRepository, PostgresApiKeyRepository>();
+        services.AddSingleton<IAdminPasswordHasher, AdminPasswordHasher>();
+        services.AddSingleton<IApiKeySecrets, ApiKeySecrets>();
         services.AddOptions<RoutingHistoryOptions>()
             .Bind(configuration.GetSection(RoutingHistoryOptions.SectionName))
             .Validate(options => options.MaxEntries >= 1, $"{RoutingHistoryOptions.SectionName}:MaxEntries must be at least 1.")

@@ -2,50 +2,53 @@ using System.Security.Claims;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Encodings.Web;
+using AiGatewayOrchestrator.Application.Interfaces;
 using Microsoft.AspNetCore.Authentication;
-using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Options;
 
 namespace AiGatewayOrchestrator.Api.Authentication;
 
 /// <summary>
-/// Authenticates a request when its <c>X-Api-Key</c> header equals the configured key
-/// (constant-time comparison). Neither the provided nor the expected key is ever logged
-/// or echoed: failure messages are fixed strings.
+/// Authenticates a request whose <c>X-Api-Key</c> header is an active managed key (looked up by its
+/// SHA-256 hash) or, while configured, the legacy <c>Auth:ApiKey</c> (constant-time comparison).
+/// Neither the provided nor any expected key is ever logged or echoed: failure messages are fixed strings.
 /// </summary>
 internal sealed class ApiKeyAuthenticationHandler(
     IOptionsMonitor<ApiKeyAuthenticationOptions> options,
     ILoggerFactory logger,
-    UrlEncoder encoder)
+    UrlEncoder encoder,
+    IApiKeyApplicationService apiKeys)
     : AuthenticationHandler<ApiKeyAuthenticationOptions>(options, logger, encoder)
 {
-    private const string ClientName = "api-key-client";
+    private const string LegacyClientName = "legacy-api-key";
 
-    protected override Task<AuthenticateResult> HandleAuthenticateAsync()
+    protected override async Task<AuthenticateResult> HandleAuthenticateAsync()
     {
         var providedKeys = Request.Headers[ApiKeyAuthenticationDefaults.HeaderName];
         if (providedKeys.Count == 0)
-            return Task.FromResult(AuthenticateResult.NoResult());
+            return AuthenticateResult.NoResult();
+        if (providedKeys.Count != 1)
+            return AuthenticateResult.Fail("Invalid API key.");
 
-        if (providedKeys.Count != 1 || !KeysMatch(providedKeys[0], Options.ApiKey))
-            return Task.FromResult(AuthenticateResult.Fail("Invalid API key."));
+        var providedKey = providedKeys[0] ?? "";
+        if (Options.LegacyApiKey is { } legacyKey && KeysMatch(providedKey, legacyKey))
+            return AuthenticateResult.Success(CreateTicket(LegacyClientName, apiKeyId: null));
 
-        return Task.FromResult(AuthenticateResult.Success(CreateTicket()));
+        var identity = await apiKeys.AuthenticateAsync(providedKey, Context.RequestAborted);
+        return identity is null
+            ? AuthenticateResult.Fail("Invalid API key.")
+            : AuthenticateResult.Success(CreateTicket(identity.Name, identity.Id));
     }
 
-    protected override async Task HandleChallengeAsync(AuthenticationProperties properties)
-    {
-        Response.StatusCode = StatusCodes.Status401Unauthorized;
+    protected override Task HandleChallengeAsync(AuthenticationProperties properties) =>
+        AuthProblemResponses.WriteAsync(
+            Context,
+            StatusCodes.Status401Unauthorized,
+            "Unauthorized",
+            $"A valid {ApiKeyAuthenticationDefaults.HeaderName} header is required.");
 
-        await Response.WriteAsJsonAsync(
-            new ProblemDetails
-            {
-                Status = StatusCodes.Status401Unauthorized,
-                Title = "Unauthorized",
-                Detail = $"A valid {ApiKeyAuthenticationDefaults.HeaderName} header is required.",
-            },
-            Context.RequestAborted);
-    }
+    protected override Task HandleForbiddenAsync(AuthenticationProperties properties) =>
+        AuthProblemResponses.WriteAsync(Context, StatusCodes.Status403Forbidden, "Forbidden", AuthProblemResponses.SessionRequired);
 
     /// <summary>
     /// Compares SHA-256 digests of both keys with a fixed-time comparison: the digests always
@@ -58,9 +61,15 @@ internal sealed class ApiKeyAuthenticationHandler(
 
     private static byte[] Digest(string key) => SHA256.HashData(Encoding.UTF8.GetBytes(key));
 
-    private AuthenticationTicket CreateTicket()
+    private AuthenticationTicket CreateTicket(string clientName, Guid? apiKeyId)
     {
-        var identity = new ClaimsIdentity([new Claim(ClaimTypes.Name, ClientName)], Scheme.Name);
+        List<Claim> claims =
+        [
+            new(ClaimTypes.Name, clientName),
+            new(GatewayClaimTypes.AuthenticationMethod, GatewayClaimTypes.ApiKeyMethod),
+            .. apiKeyId is { } id ? [new Claim(GatewayClaimTypes.ApiKeyId, id.ToString())] : Array.Empty<Claim>(),
+        ];
+        var identity = new ClaimsIdentity(claims, Scheme.Name);
         return new AuthenticationTicket(new ClaimsPrincipal(identity), Scheme.Name);
     }
 }

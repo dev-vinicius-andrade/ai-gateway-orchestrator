@@ -8,10 +8,10 @@ It is meant for a single operator on a home network.
 
 - **API** (`src/`, .NET 11): Domain, Application (routing engine, context summarizer), Infrastructure (EF Core + Npgsql, provider adapters) and Api (controllers, `Program.cs`) layers. It applies EF Core migrations itself at startup.
 - **Database**: PostgreSQL 16.
-- **Manager UI** (`web/`, React 19 + Vite + TypeScript). In Docker, nginx serves the built UI and proxies `/api/*` to the API, adding the `X-Api-Key` header. The browser never holds the key.
+- **Manager UI** (`web/`, React 19 + Vite + TypeScript). In Docker, nginx serves the built UI and proxies `/api/*` and `/v1/*` to the API. The browser signs in with the admin session cookie; nginx holds no secret.
 
 ```
-browser --> web (nginx :80, host :3000) --/api/* + X-Api-Key--> api (:8080) --> postgres (:5432)
+browser --> web (nginx :80, host :3000) --/api/*, /v1/*--> api (:8080) --> postgres (:5432)
                                                                    |
                                                                    +--> AI providers
 ```
@@ -21,14 +21,28 @@ browser --> web (nginx :80, host :3000) --/api/* + X-Api-Key--> api (:8080) --> 
 Requirements: Docker with Compose v2.
 
 ```sh
-# Optional: set a real key (otherwise the development fallback "dev-local-key" is used)
-echo "GATEWAY_API_KEY=$(openssl rand -hex 32)" > .env
-
 docker compose up --build
 ```
 
+No secret has to be generated. On first start the API writes a one-time setup code to its log:
+
+```sh
+docker compose logs api | grep "setup code"
+# Podman: podman logs <api container> 2>&1 | grep "setup code"
+```
+
+```
+First-run setup code: ABCD-EFGH-JKLM. Open the web UI and enter it on the setup page.
+```
+
+1. Open the manager UI. Until an admin exists every page leads to **/setup**.
+2. Enter the setup code (case, spaces and dashes do not matter), a username and a password (at least 12 characters).
+3. The UI signs you in and shows your first API key, named "Claude Code", **once**. Copy it: it is stored only as a hash and cannot be shown again (you can create more keys on the **Keys** page).
+
+The code lives in memory only: a restart replaces it, five wrong attempts replace it (the new one is logged the same way), and once setup is done no code is issued again. Lost the admin password? See [Recovery](#recovery).
+
 - Manager UI: http://localhost:3000
-- API: http://localhost:8080 (every `/api/*` call needs the `X-Api-Key` header; `GET /healthz` does not)
+- API: http://localhost:8080 (every call except `GET /healthz` and the setup / login endpoints needs a session or an API key, see [Authentication](#authentication))
 - PostgreSQL: localhost:5432 (user/password/db `aigateway` / `aigateway_dev` / `aigateway`)
 
 Ports already taken on your machine? Override the host side with `POSTGRES_HOST_PORT`, `API_HOST_PORT` and `WEB_HOST_PORT` (defaults 5432, 8080, 3000).
@@ -57,7 +71,7 @@ dotnet ef migrations add <Name> --project src/AiGatewayOrchestrator.Infrastructu
 
 For a local database only: `docker compose up postgres`.
 
-When running the API outside Docker, set at least `Auth__ApiKey` and `DataProtection__KeysPath` (any writable directory that persists between runs).
+When running the API outside Docker, set at least `DataProtection__KeysPath` (any writable directory that persists between runs: it also keeps sessions valid across restarts). The first-run setup code appears in the console output.
 
 Frontend (`web/`):
 
@@ -70,11 +84,7 @@ npm test           # vitest + @testing-library/react
 npx vitest run src/pages/DashboardPage.test.tsx               # one test file
 ```
 
-The Vite dev proxy adds `X-Api-Key` to proxied `/api` requests when `GATEWAY_API_KEY` is set in the shell or in `web/.env.local`. The variable has no `VITE_` prefix, so it is never bundled into client code.
-
-```sh
-GATEWAY_API_KEY=dev-local-key npm run dev
-```
+The Vite dev proxy forwards `/api` and `/v1` to `http://localhost:8080` unchanged; the UI signs in with the session cookie like in Docker (first-run setup, then login).
 
 ## Manager UI
 
@@ -90,8 +100,10 @@ ASP.NET configuration keys map to environment variables with `__` as the section
 | Environment variable | Used by | Default in compose | Description |
 | --- | --- | --- | --- |
 | `POSTGRES_HOST_PORT`, `API_HOST_PORT`, `WEB_HOST_PORT` | compose | `5432`, `8080`, `3000` | Host ports published for PostgreSQL, the API and the UI. |
-| `GATEWAY_API_KEY` | compose, `web`, Vite dev proxy | `dev-local-key` | Shared API key. Compose passes it to the API as `Auth__ApiKey` and to nginx, which injects it as `X-Api-Key`. |
-| `Auth__ApiKey` | API | `${GATEWAY_API_KEY}` | Value required in the `X-Api-Key` header on every `/api/*` request. |
+| `GATEWAY_API_KEY` | compose | empty | Optional, legacy. Compose passes it to the API as `Auth__ApiKey`. Leave it unset on new installs. |
+| `Auth__ApiKey` | API | `${GATEWAY_API_KEY:-}` | Optional, legacy. A shared key accepted in `X-Api-Key` like a managed key, kept so existing installs keep working. While it is set the API logs a warning at startup and the Keys page shows a banner. Create a managed key, switch your clients to it and remove the variable. |
+| `Auth__SessionDays` | API | `7` | Lifetime of the admin session cookie in days, sliding (each use extends it). At least 1. |
+| `Auth__ResetAdmin` | API | unset | Recovery only. `true` deletes every admin account at startup so first-run setup runs again with a new code (API keys and gateways are kept). Remove it after use, otherwise every restart deletes the admin again. |
 | `DataProtection__KeysPath` | API | `/keys` (volume `dpkeys`) | Directory for the ASP.NET Data Protection key ring used to encrypt stored credentials. Must be persistent. |
 | `ConnectionStrings__GatewayDb` | API | `Host=postgres;Port=5432;Database=aigateway;Username=aigateway;Password=aigateway_dev` | PostgreSQL connection string. |
 | `Summarization__BaseUrl` | API | empty | Optional. Base URL of an OpenAI-compatible endpoint used to summarize context on failover. |
@@ -129,12 +141,40 @@ A gateway is **active** when its own `enabled` switch is on **and** its provider
 
 While a provider type is disabled by the server configuration, its gateways cannot be switched on: create, update and `PATCH .../enabled` return 400 for `enabled: true` on a gateway that is off. New gateways (and Claude Code copies) of that type start switched off. Switching off is always allowed, and a gateway that was already on keeps its stored switch (it is still inactive).
 
-## API
+## Authentication
 
-All `/api/*` endpoints require `X-Api-Key: <Auth:ApiKey>`. `GET /healthz` does not.
+Authentication is always on, in every environment. There are two ways in:
+
+- **Admin session** (the manager UI): `POST /api/auth/login` (or a successful `POST /api/setup`) sets the `aigw_session` cookie: HttpOnly, `SameSite=Strict`, `Secure` when the request came over HTTPS, path `/`, persistent with a sliding lifetime of `Auth__SessionDays` days (7). The cookie is encrypted with the Data Protection key ring. Every request re-checks that the admin still exists and that the password has not changed since sign-in, so a password change signs out every other session and `Auth__ResetAdmin` signs out all of them.
+- **API key** (Claude Code, scripts): send the key in `X-Api-Key` (Claude Code's `x-api-key` works, header names are case-insensitive). Managed keys look like `aigw_` followed by 43 characters; the API stores only their SHA-256 hash and a short prefix for display, and records when each key was last used (at most once a minute). The legacy `Auth__ApiKey`, while set, is accepted too.
+
+A request that carries `X-Api-Key` is judged by the key alone (a session cookie on the same request is ignored); any other request is judged by its session cookie. Failures are ProblemDetails: 401 without valid credentials, 403 when an API key calls a session-only endpoint. The API never redirects.
+
+| Endpoints | Who may call |
+| --- | --- |
+| `GET /healthz`, `GET /api/setup/status`, `POST /api/setup`, `POST /api/auth/login` | Anyone. |
+| `/api/api-keys*`, `GET /api/auth/me`, `PUT /api/auth/password`, `POST /api/auth/logout` | Admin session only: an API key cannot mint or revoke keys or touch the admin account. |
+| Every other `/api/*` endpoint and `/v1/*` | Admin session or API key. |
+
+`POST /api/auth/login` and `POST /api/setup` are rate limited to 10 requests per minute per client IP address (429 ProblemDetails beyond that). The address is the TCP peer: forwarded headers are not trusted, so behind a reverse proxy all clients share one limit.
+
+### Recovery
+
+Forgot the admin password: start the API once with `Auth__ResetAdmin=true`. It deletes the admin account (API keys and gateways stay), logs a warning and a new setup code; complete setup again, then remove the variable and restart.
+
+## API
 
 | Method and path | Purpose |
 | --- | --- |
+| `GET /api/setup/status` | Anonymous. `{ "setupRequired": true, "legacyApiKeyConfigured": false }`. `setupRequired` is true until an admin exists; `legacyApiKeyConfigured` is true while `Auth__ApiKey` is set. |
+| `POST /api/setup` | Anonymous, rate limited. Body `{ "setupCode": "ABCD-EFGH-JKLM", "username": "admin", "password": "..." }`. Creates the admin, creates an API key named "Claude Code", signs the admin in (sets the cookie) and returns `{ "username": "admin", "apiKey": { ...key, "key": "aigw_..." } }`. 400 `Username must be between 1 and 64 characters.` / `Password must be at least 12 characters.` / `Password must be at most 256 characters.`; 400 `The setup code is not valid.` (after the fifth wrong code: `The setup code is not valid. A new code was written to the API log.`); 409 `Setup is already complete.` |
+| `POST /api/auth/login` | Anonymous, rate limited. Body `{ "username", "password" }` (username ignores case and surrounding spaces). 200 `{ "username" }` and the session cookie; 401 `Wrong username or password.` (same for an unknown username); 409 `Complete setup first.` |
+| `POST /api/auth/logout` | Session. 204, clears the cookie. |
+| `GET /api/auth/me` | Session. 200 `{ "username" }`; 401 without a valid session. |
+| `PUT /api/auth/password` | Session. Body `{ "currentPassword", "newPassword" }` (new one 12-256 characters). 204; this session stays signed in, every other session ends. 400 `The current password is wrong.` or an invalid new password. |
+| `GET /api/api-keys` | Session. Every key, newest first, revoked ones included: `[{ "id", "name", "prefix", "createdAt", "lastUsedAt", "revokedAt" }]` (`lastUsedAt` and `revokedAt` are `null` when not set). Never the key or its hash. |
+| `POST /api/api-keys` | Session. Body `{ "name": "Laptop" }` (1-100 characters). 201 with the key's fields plus `"key": "aigw_..."`, the only time the full key is returned, and a `Location` header. 400 `API key name must not be blank.` / `API key name must be at most 100 characters.` |
+| `DELETE /api/api-keys/{id}` | Session. Revokes the key: it stops working at once and stays listed with `revokedAt`. 204, also when it was already revoked; 404 for an unknown id. |
 | `GET /api/gateway-configurations` | List gateway configurations. |
 | `GET /api/gateway-configurations/{id}` | Get one configuration. |
 | `POST /api/gateway-configurations` | Create a configuration. |
@@ -162,7 +202,7 @@ Sending a prompt directly to the API:
 ```sh
 curl -s http://localhost:8080/api/prompts \
   -H "Content-Type: application/json" \
-  -H "X-Api-Key: dev-local-key" \
+  -H "X-Api-Key: aigw_<your key>" \
   -d '{ "messages": [ { "role": "user", "content": "Summarize the CAP theorem in two sentences." } ] }'
 ```
 
@@ -183,7 +223,7 @@ Response (errors are ProblemDetails: 400 invalid conversation, 502 every gateway
 - `attempts`: how many gateways were tried, including the one that answered; above 1 means a failover happened.
 - `historyEntryId`: id of the routing history entry recorded for this prompt (the `id` in `GET /api/routing-history`), or `null` when recording it failed.
 
-Through the web container (`http://localhost:3000/api/prompts`) the header is not needed, because nginx adds it.
+The manager UI calls the same endpoints with its session cookie instead of a key.
 
 ## Failover and context summarization
 
@@ -201,10 +241,12 @@ Summarization never blocks failover: if it fails, the heuristic summary is used.
 The API also speaks the Anthropic Messages API (`POST /v1/messages` and `POST /v1/messages/count_tokens`, outside `/api`), so Claude Code can use the gateway as its Anthropic endpoint:
 
 ```sh
-export ANTHROPIC_BASE_URL=http://<gateway-host>:8080   # the API port (API_HOST_PORT), not the UI port
-export ANTHROPIC_API_KEY=<the gateway's Auth__ApiKey>  # sent as x-api-key, checked like X-Api-Key on /api
+export ANTHROPIC_BASE_URL=http://<gateway-host>:<web port>   # the web UI's origin, e.g. http://localhost:3000; it proxies /v1 to the API
+export ANTHROPIC_API_KEY=aigw_...                            # a managed API key (setup shows the first one; more on the Keys page)
 claude
 ```
+
+PowerShell: `$env:ANTHROPIC_BASE_URL = "http://<gateway-host>:<web port>"` and `$env:ANTHROPIC_API_KEY = "aigw_..."`. The API's own port (`API_HOST_PORT`, 8080) works as the base URL too. The key is sent as `x-api-key` and checked like `X-Api-Key` on `/api`.
 
 How a call is relayed:
 
@@ -226,8 +268,9 @@ Limits:
 
 ## Security notes
 
-- **API key**: every `/api/*` and `/v1/messages*` request must carry `X-Api-Key` (header names are case-insensitive, so Claude Code's `x-api-key` works). Set `GATEWAY_API_KEY` to a long random value. `dev-local-key` is only a development fallback. The browser never sees the key: nginx (Docker) or the Vite dev proxy (development) adds it.
-- **The UI itself has no login.** Anyone who can reach port 3000 can use the API through the proxy. Keep the stack on a trusted LAN or behind a VPN or an authenticating reverse proxy. Do not expose ports 3000, 8080 or 5432 to the internet.
-- **Stored credentials** (OAuth tokens, provider API keys) are encrypted with ASP.NET Data Protection before they are written to PostgreSQL. The key ring lives in `DataProtection__KeysPath` (the `dpkeys` volume). Back it up together with the database. If the keys are lost, the stored credentials cannot be decrypted.
+- **Login and keys**: the manager UI needs the admin login; API clients need a managed API key (see [Authentication](#authentication)). Passwords are stored as PBKDF2 hashes (ASP.NET Core Identity's password hasher), API keys as SHA-256 hashes; neither is ever logged (a key's prefix is). API keys cannot create or revoke keys. Revoke a key you no longer use, and remove the legacy `GATEWAY_API_KEY` / `Auth__ApiKey` once your clients use managed keys.
+- **First-run setup**: until setup is done, whoever enters the setup code becomes the admin. The code is only in the API log, but finish setup right after the first start, before the UI is reachable by others.
+- **Exposure**: this is still built for a home network. Keep the stack on a trusted LAN or behind a VPN, and use HTTPS (a TLS-terminating reverse proxy) if the UI is reached over anything but localhost, so the session cookie and API keys are not sent in clear text. Do not expose ports 3000, 8080 or 5432 to the internet.
+- **Stored credentials** (OAuth tokens, provider API keys) are encrypted with ASP.NET Data Protection before they are written to PostgreSQL. The key ring lives in `DataProtection__KeysPath` (the `dpkeys` volume). Back it up together with the database. If the keys are lost, the stored credentials cannot be decrypted (and every admin session ends).
 - **Database password**: the compose defaults (`aigateway_dev`) are for development. Change them, and do not publish port 5432, on anything shared.
 - Never commit `.env` or any file that contains real keys.

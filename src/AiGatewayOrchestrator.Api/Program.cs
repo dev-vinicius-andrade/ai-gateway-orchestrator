@@ -9,7 +9,7 @@ using Microsoft.Extensions.Options;
 
 var builder = WebApplication.CreateBuilder(args);
 
-builder.AddApiKeyAuthentication();
+builder.AddGatewayAuthentication();
 builder.Services.AddControllers();
 builder.Services.AddOpenApi();
 builder.Services.AddHealthChecks();
@@ -35,6 +35,10 @@ builder.Services.AddScoped<IGatewayRoutingStatusService, GatewayRoutingStatusSer
 builder.Services.AddScoped<IGatewayCompatibilityService, GatewayCompatibilityService>();
 builder.Services.AddScoped<IPromptApplicationService, PromptApplicationService>();
 builder.Services.AddScoped<IRoutingHistoryService, RoutingHistoryService>();
+builder.Services.AddSingleton<ISetupCodeService, SetupCodeService>();
+builder.Services.AddScoped<ISetupApplicationService, SetupApplicationService>();
+builder.Services.AddScoped<IAdminAuthApplicationService, AdminAuthApplicationService>();
+builder.Services.AddScoped<IApiKeyApplicationService, ApiKeyApplicationService>();
 builder.Services.AddScoped<IAnthropicMessagesRelay, AnthropicMessagesRelay>();
 builder.Services.AddOptions<MessagesRelayOptions>()
     .Bind(builder.Configuration.GetSection(MessagesRelayOptions.SectionName))
@@ -50,13 +54,15 @@ builder.Services.AddProblemDetails();
 
 var app = builder.Build();
 
-app.WarnWhenApiKeyAuthenticationDisabled();
 await app.ApplyDatabaseMigrationsIfEnabledAsync();
+await app.PrepareAdminSetupAsync();
+app.WarnWhenLegacyApiKeyConfigured();
 
 app.UseExceptionHandler();
 // Body-less error responses (unmatched route, 405, ...) get a ProblemDetails body; responses
 // that already carry one (e.g. the 401 challenge) are left untouched.
 app.UseStatusCodePages();
+app.UseRateLimiter();
 app.UseAuthentication();
 app.UseAuthorization();
 

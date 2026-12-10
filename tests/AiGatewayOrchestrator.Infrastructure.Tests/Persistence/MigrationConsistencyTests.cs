@@ -45,4 +45,22 @@ public sealed class MigrationConsistencyTests
 
         Assert.Contains("""ALTER TABLE "GatewayConfigurations" ADD "Enabled" boolean NOT NULL DEFAULT TRUE;""", script);
     }
+
+    [Fact]
+    public void AddAdminAndApiKeys_CreatesBothTablesWithUniqueIndexes()
+    {
+        var options = new DbContextOptionsBuilder<GatewayDbContext>()
+            .UseNpgsql("Host=localhost;Database=model_check;Username=model_check")
+            .Options;
+        using var context = new GatewayDbContext(options);
+        var migrator = context.GetService<IMigrator>();
+
+        var script = migrator.GenerateScript(fromMigration: "20261209150000_AddGatewayEnabled", toMigration: "20261209200000_AddAdminAndApiKeys");
+
+        Assert.Contains("""CREATE TABLE "AdminUsers" """, script);
+        Assert.Contains("""CREATE TABLE "ApiKeys" """, script);
+        Assert.Contains("""CREATE UNIQUE INDEX "IX_AdminUsers_NormalizedUsername" ON "AdminUsers" ("NormalizedUsername");""", script);
+        Assert.Contains("""CREATE UNIQUE INDEX "IX_ApiKeys_Hash" ON "ApiKeys" ("Hash");""", script);
+        Assert.DoesNotContain("GatewayConfigurations", script);
+    }
 }

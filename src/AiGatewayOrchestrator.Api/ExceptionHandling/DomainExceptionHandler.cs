@@ -24,6 +24,14 @@ internal sealed class DomainExceptionHandler : IExceptionHandler
         var (status, title) = exception switch
         {
             GatewayNotFoundException => (StatusCodes.Status404NotFound, "Not Found"),
+            ApiKeyNotFoundException => (StatusCodes.Status404NotFound, "Not Found"),
+            InvalidAdminAccountException => (StatusCodes.Status400BadRequest, "Bad Request"),
+            InvalidSetupCodeException => (StatusCodes.Status400BadRequest, "Bad Request"),
+            WrongCurrentPasswordException => (StatusCodes.Status400BadRequest, "Bad Request"),
+            InvalidApiKeyNameException => (StatusCodes.Status400BadRequest, "Bad Request"),
+            WrongUsernameOrPasswordException => (StatusCodes.Status401Unauthorized, "Unauthorized"),
+            SetupAlreadyCompleteException => (StatusCodes.Status409Conflict, "Conflict"),
+            SetupRequiredException => (StatusCodes.Status409Conflict, "Conflict"),
             InvalidPriorityException => (StatusCodes.Status400BadRequest, "Bad Request"),
             InvalidEffortLevelException => (StatusCodes.Status400BadRequest, "Bad Request"),
             InvalidGatewayConfigurationException => (StatusCodes.Status400BadRequest, "Bad Request"),

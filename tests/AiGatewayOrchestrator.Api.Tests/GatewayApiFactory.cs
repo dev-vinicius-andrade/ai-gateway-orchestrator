@@ -1,4 +1,7 @@
+using System.Net.Http.Json;
+using System.Text.RegularExpressions;
 using AiGatewayOrchestrator.Api.Authentication;
+using AiGatewayOrchestrator.Application.DTOs;
 using AiGatewayOrchestrator.Application.Interfaces;
 using AiGatewayOrchestrator.Domain.Entities;
 using AiGatewayOrchestrator.Domain.Interfaces;
@@ -18,20 +21,25 @@ namespace AiGatewayOrchestrator.Api.Tests;
 
 /// <summary>
 /// Hosts the real API pipeline with the configuration repository, every gateway provider
-/// and the summarization client replaced by substitutes and the routing history store by
-/// <see cref="InMemoryRoutingHistoryStore"/> (<see cref="History"/>), so no database or network is
-/// touched (startup migrations are switched off). Register providers and configurations
-/// before the first CreateClient call. Pass <c>apiKey: null</c> to start without
-/// <c>Auth:ApiKey</c>; <paramref name="settings"/> override any configuration key last.
-/// Every log entry the host writes is captured in <see cref="Logs"/>.
+/// and the summarization client replaced by substitutes, the routing history store by
+/// <see cref="InMemoryRoutingHistoryStore"/> (<see cref="History"/>) and the admin and API key
+/// stores by in-memory ones (<see cref="Admins"/>, <see cref="ApiKeys"/>), so no database or
+/// network is touched (startup migrations are switched off). Register providers and
+/// configurations before the first CreateClient call. <paramref name="apiKey"/> is the legacy
+/// <c>Auth:ApiKey</c>; pass <c>apiKey: null</c> to start without it. <paramref name="settings"/>
+/// override any configuration key last. Every log entry the host writes is captured in
+/// <see cref="Logs"/>. Clients from CreateClient keep cookies, so a client that completed setup
+/// or signed in carries the session.
 /// </summary>
-public sealed class GatewayApiFactory(
+public sealed partial class GatewayApiFactory(
     string? apiKey = GatewayApiFactory.TestApiKey,
     string environment = "Development",
     IReadOnlyDictionary<string, string>? settings = null) : WebApplicationFactory<Program>
 {
     public const string TestApiKey = "test-api-key-0123456789";
     public const string ApiKeyHeader = "X-Api-Key";
+    public const string AdminUsername = "admin";
+    public const string AdminPassword = "a long enough password";
 
     private readonly List<IGatewayProvider> _providers = [];
 
@@ -40,6 +48,10 @@ public sealed class GatewayApiFactory(
     public ITextSummarizationClient SummarizationClient { get; } = Substitute.For<ITextSummarizationClient>();
 
     public InMemoryRoutingHistoryStore History { get; } = new();
+
+    public InMemoryAdminUserRepository Admins { get; } = new();
+
+    public InMemoryApiKeyRepository ApiKeys { get; } = new();
 
     public CapturingLoggerProvider Logs { get; } = new();
 
@@ -69,6 +81,43 @@ public sealed class GatewayApiFactory(
         client.DefaultRequestHeaders.Add(ApiKeyHeader, apiKey ?? throw new InvalidOperationException("This factory has no API key configured."));
         return client;
     }
+
+    /// <summary>The most recent first-run setup code written to the log (starts the host first if needed).</summary>
+    public string ReadLatestSetupCode()
+    {
+        _ = Server;
+        return Logs.Entries
+            .Select(entry => SetupCodeLine().Match(entry.Message))
+            .Last(match => match.Success)
+            .Groups["code"].Value;
+    }
+
+    /// <summary>Runs first-run setup and returns a client signed in as the admin, plus the first API key.</summary>
+    public async Task<(HttpClient Client, CreatedApiKeyResponse ApiKey)> CreateAdminSessionAsync()
+    {
+        var client = CreateClient();
+        using var response = await client.PostAsJsonAsync("/api/setup", new SetupRequest
+        {
+            SetupCode = ReadLatestSetupCode(),
+            Username = AdminUsername,
+            Password = AdminPassword,
+        });
+        response.EnsureSuccessStatusCode();
+        var setup = await response.Content.ReadFromJsonAsync<SetupResponse>()
+            ?? throw new InvalidOperationException("Setup returned no body.");
+        return (client, setup.ApiKey);
+    }
+
+    /// <summary>A client without cookies that sends <paramref name="key"/> as <c>X-Api-Key</c>.</summary>
+    public HttpClient CreateClientWithKey(string key)
+    {
+        var client = CreateClient(new WebApplicationFactoryClientOptions { HandleCookies = false });
+        client.DefaultRequestHeaders.Add(ApiKeyHeader, key);
+        return client;
+    }
+
+    [GeneratedRegex("^First-run setup code: (?<code>[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4})\\. Open the web UI and enter it on the setup page\\.$")]
+    private static partial Regex SetupCodeLine();
 
     public static GatewayConfiguration CreateConfiguration(
         string providerType,
@@ -103,10 +152,14 @@ public sealed class GatewayApiFactory(
         services.RemoveAll<IGatewayProvider>();
         services.RemoveAll<ITextSummarizationClient>();
         services.RemoveAll<IRoutingHistoryStore>();
+        services.RemoveAll<IAdminUserRepository>();
+        services.RemoveAll<IApiKeyRepository>();
 
         services.AddSingleton(Repository);
         services.AddSingleton(SummarizationClient);
         services.AddSingleton<IRoutingHistoryStore>(History);
+        services.AddSingleton<IAdminUserRepository>(Admins);
+        services.AddSingleton<IApiKeyRepository>(ApiKeys);
         _providers.ForEach(provider => services.AddSingleton(provider));
         if (UpstreamHandler is { } handler)
             services.ConfigureAll<HttpClientFactoryOptions>(options =>

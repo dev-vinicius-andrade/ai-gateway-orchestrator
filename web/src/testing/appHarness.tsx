@@ -2,8 +2,9 @@ import { render } from "@testing-library/react";
 import { createMemoryRouter, RouterProvider } from "react-router-dom";
 import { vi } from "vitest";
 
-import { appRoutes } from "../App";
+import { createAppRoutes } from "../App";
 import type {
+  ApiKey,
   CredentialField,
   Credentials,
   GatewayConfiguration,
@@ -12,6 +13,7 @@ import type {
   PromptResponse,
   RoutingHistoryEntry,
 } from "../api/types";
+import type { AuthState } from "../features/auth/AuthProvider";
 
 export interface FetchLogEntry {
   method: string;
@@ -98,6 +100,37 @@ export interface StubOptions {
    * catalog with no groups.
    */
   modelCatalog?: ModelCatalog | Record<string, unknown> | ((call: CatalogCall) => Response | Promise<Response>);
+  /** Server-side session and key state. Default: setup done, signed in as admin. */
+  auth?: AuthStubOptions;
+}
+
+export interface AuthStubOptions {
+  /** Default false. */
+  setupRequired?: boolean;
+  /** Whether the session cookie is valid. Default true unless setupRequired. */
+  loggedIn?: boolean;
+  /** Default TEST_ADMIN.username. */
+  username?: string;
+  /** Default TEST_ADMIN.password. */
+  password?: string;
+  /** Default TEST_SETUP_CODE. */
+  setupCode?: string;
+  legacyApiKeyConfigured?: boolean;
+  /** Stored keys, newest first. */
+  apiKeys?: ApiKey[];
+  /** Overrides the 200 body of POST /api/setup and POST /api/api-keys "key". */
+  newKeySecret?: string;
+}
+
+/** Test-only credentials of the stubbed admin. */
+export const TEST_ADMIN = { username: "admin", password: "correct-horse-battery" } as const;
+export const TEST_SETUP_CODE = "ABCD-EFGH-JKLM";
+export const TEST_NEW_KEY = "aigw_TestSecretValue0123456789abcdefghijklmnop";
+
+const ANONYMOUS_ENDPOINTS = new Set(["/api/setup/status", "/api/setup", "/api/auth/login"]);
+
+function normalizeCode(code: string): string {
+  return code.replace(/[\s-]/g, "").toUpperCase();
 }
 
 export interface CatalogCall {
@@ -220,6 +253,92 @@ export function installFetchStub(options: StubOptions = {}) {
 
   let hangNext = false;
 
+  const auth = {
+    setupRequired: options.auth?.setupRequired ?? false,
+    loggedIn: options.auth?.loggedIn ?? !(options.auth?.setupRequired ?? false),
+    username: options.auth?.username ?? TEST_ADMIN.username,
+    password: options.auth?.password ?? TEST_ADMIN.password,
+    setupCode: options.auth?.setupCode ?? TEST_SETUP_CODE,
+    legacyApiKeyConfigured: options.auth?.legacyApiKeyConfigured ?? false,
+    newKeySecret: options.auth?.newKeySecret ?? TEST_NEW_KEY,
+  };
+  const apiKeys: ApiKey[] = [...(options.auth?.apiKeys ?? [])];
+  let nextKeyId = 1;
+
+  function newKey(name: string) {
+    const created = {
+      id: `key-${nextKeyId++}`,
+      name,
+      prefix: auth.newKeySecret.slice(5, 13),
+      createdAt: NOW,
+      lastUsedAt: null,
+      revokedAt: null,
+    };
+    apiKeys.unshift(created);
+    return { ...created, key: auth.newKeySecret };
+  }
+
+  function problem(status: number, detail: string, errors?: Record<string, string[]>) {
+    return jsonResponse(status, { status, title: "Error", detail, ...(errors ? { errors } : {}) });
+  }
+
+  function answerAuth(url: string, method: string, body: unknown): Response | undefined {
+    const input = (body ?? {}) as Record<string, string | undefined>;
+    if (url === "/api/setup/status" && method === "GET") {
+      return jsonResponse(200, { setupRequired: auth.setupRequired, legacyApiKeyConfigured: auth.legacyApiKeyConfigured });
+    }
+    if (url === "/api/setup" && method === "POST") {
+      if (!auth.setupRequired) return problem(409, "Setup is already complete.");
+      if ((input.password ?? "").length < 12) return problem(400, "Password must be at least 12 characters.");
+      if (normalizeCode(input.setupCode ?? "") !== normalizeCode(auth.setupCode)) {
+        return problem(400, "The setup code is not valid.");
+      }
+      auth.setupRequired = false;
+      auth.loggedIn = true;
+      auth.username = input.username ?? "";
+      auth.password = input.password ?? "";
+      return jsonResponse(200, { username: auth.username, apiKey: newKey("Claude Code") });
+    }
+    if (url === "/api/auth/login" && method === "POST") {
+      if (auth.setupRequired) return problem(409, "Complete setup first.");
+      if (input.username !== auth.username || input.password !== auth.password) {
+        return problem(401, "Wrong username or password.");
+      }
+      auth.loggedIn = true;
+      return jsonResponse(200, { username: auth.username });
+    }
+    if (!ANONYMOUS_ENDPOINTS.has(url) && url.startsWith("/api/") && !auth.loggedIn) {
+      return jsonResponse(401, { status: 401, title: "Unauthorized" });
+    }
+    if (url === "/api/auth/logout" && method === "POST") {
+      auth.loggedIn = false;
+      return new Response(null, { status: 204 });
+    }
+    if (url === "/api/auth/me" && method === "GET") return jsonResponse(200, { username: auth.username });
+    if (url === "/api/auth/password" && method === "PUT") {
+      if (input.currentPassword !== auth.password) return problem(400, "The current password is wrong.");
+      if ((input.newPassword ?? "").length < 12) return problem(400, "Password must be at least 12 characters.");
+      auth.password = input.newPassword ?? "";
+      return new Response(null, { status: 204 });
+    }
+    if (url === "/api/api-keys" && method === "GET") return jsonResponse(200, apiKeys);
+    if (url === "/api/api-keys" && method === "POST") {
+      const name = (input.name ?? "").trim();
+      if (name === "" || name.length > 100) {
+        return problem(400, "One or more validation errors occurred.", { Name: ["Name must be 1-100 characters."] });
+      }
+      return jsonResponse(201, newKey(name));
+    }
+    const keyMatch = url.match(/^\/api\/api-keys\/([^/]+)$/);
+    if (keyMatch && method === "DELETE") {
+      const index = apiKeys.findIndex((key) => key.id === decodeURIComponent(keyMatch[1]));
+      if (index === -1) return problem(404, "API key not found.");
+      apiKeys[index] = { ...apiKeys[index], revokedAt: apiKeys[index].revokedAt ?? NOW };
+      return new Response(null, { status: 204 });
+    }
+    return undefined;
+  }
+
   const fetchStub = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
     const method = init?.method ?? "GET";
@@ -236,6 +355,9 @@ export function installFetchStub(options: StubOptions = {}) {
       hangNext = false;
       return new Promise<Response>(() => {});
     }
+
+    const authAnswer = answerAuth(url, method, body);
+    if (authAnswer !== undefined) return authAnswer;
 
     if (url === "/api/gateway-configurations") {
       if (method === "GET") return jsonResponse(200, [...store.values()]);
@@ -487,6 +609,13 @@ export function installFetchStub(options: StubOptions = {}) {
     },
     log,
     store,
+    apiKeys,
+    /** Server-side auth state; tests may flip it (e.g. expire the session). */
+    auth,
+    /** Makes every later session request answer 401, as when the cookie expires. */
+    expireSession() {
+      auth.loggedIn = false;
+    },
     requests(method: string, urlPrefix?: string): FetchLogEntry[] {
       return log.filter(
         (entry) =>
@@ -497,11 +626,23 @@ export function installFetchStub(options: StubOptions = {}) {
   };
 }
 
+export interface RenderAppOptions {
+  /**
+   * Session at start. Default: signed in as TEST_ADMIN with no request.
+   * "server" asks GET /api/setup/status and GET /api/auth/me like the real
+   * app (pair it with installFetchStub's `auth`); an AuthState seeds it.
+   */
+  auth?: "server" | AuthState;
+}
+
+const SIGNED_IN_ADMIN: AuthState = { status: "authenticated", username: TEST_ADMIN.username };
+
 /**
  * Renders the real route tree in a memory data router (useBlocker needs one).
  * The returned `router` exposes the current location for assertions.
  */
-export function renderApp(initialPath: string) {
-  const router = createMemoryRouter(appRoutes, { initialEntries: [initialPath] });
+export function renderApp(initialPath: string, { auth = SIGNED_IN_ADMIN }: RenderAppOptions = {}) {
+  const routes = createAppRoutes({ initialAuthState: auth === "server" ? undefined : auth });
+  const router = createMemoryRouter(routes, { initialEntries: [initialPath] });
   return { ...render(<RouterProvider router={router} />), router };
 }

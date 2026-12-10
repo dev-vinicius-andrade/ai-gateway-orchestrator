@@ -1,0 +1,352 @@
+/* Setup, login, session menu, key reveal and Keys page. Tokens only; flat surfaces, border elevation. */
+
+.app-header__session {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  margin-left: auto;
+}
+
+.app-header__user {
+  font-family: var(--font-mono);
+  font-size: 13px;
+  color: var(--text-secondary);
+  max-width: 24ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Standalone screens before the shell. */
+
+.auth-layout {
+  min-height: 100vh;
+  display: flex;
+}
+
+.auth-layout__main {
+  flex: 1;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding: var(--space-12) var(--space-4);
+}
+
+.auth-layout__main:focus {
+  outline: none;
+}
+
+.auth-card {
+  width: 100%;
+  max-width: 560px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+  padding: var(--space-8);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+}
+
+.auth-card__brand {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--text-secondary);
+}
+
+.auth-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.auth-form__heading {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.auth-form__intro {
+  margin: 0;
+  color: var(--text-secondary);
+}
+
+.auth-form__error {
+  margin: 0;
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--status-error);
+  border-radius: var(--radius-card);
+  color: var(--status-error);
+  background: var(--surface);
+}
+
+.auth-form .button--primary {
+  align-self: flex-start;
+}
+
+/* One-time key reveal. */
+
+.key-reveal {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.key-reveal__heading {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.key-reveal__heading:focus {
+  outline: none;
+}
+
+.key-reveal__intro {
+  margin: 0;
+  color: var(--text-secondary);
+}
+
+.key-reveal__warning {
+  margin: 0;
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--status-warn);
+  border-radius: var(--radius-card);
+  color: var(--status-warn);
+  background: var(--surface);
+  font-weight: 600;
+}
+
+.key-reveal__value-row {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+}
+
+.key-reveal__value {
+  flex: 1;
+  min-width: 0;
+  font-family: var(--font-mono);
+  font-size: 13px;
+  background: var(--surface-raised);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  color: var(--text-primary);
+  padding: var(--space-2) var(--space-3);
+}
+
+.key-reveal__value:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.key-reveal__subheading {
+  margin: var(--space-2) 0 0;
+  font-size: 13px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-secondary);
+}
+
+.key-reveal__snippet {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.key-reveal__snippet-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.key-reveal__snippet-label {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+/* Terminal snippets stay dark in both themes. */
+.key-reveal__code {
+  margin: 0;
+  padding: var(--space-3) var(--space-4);
+  background: #0d1117;
+  color: #e6edf3;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  font-family: var(--font-mono);
+  font-size: 13px;
+  overflow-x: auto;
+  white-space: pre;
+}
+
+.key-reveal__actions {
+  display: flex;
+  justify-content: flex-start;
+  padding-top: var(--space-2);
+}
+
+.copy-button {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: var(--space-1);
+}
+
+.copy-button__feedback {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.copy-button__feedback:empty {
+  display: none;
+}
+
+/* Keys page. */
+
+.keys-page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+}
+
+.keys-page > .key-reveal,
+.keys-create,
+.keys-password {
+  padding: var(--space-6);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+}
+
+.keys-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.keys-section__heading {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-secondary);
+}
+
+.keys-create {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.keys-create__row {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+}
+
+.keys-create__row > .field {
+  flex: 1;
+  max-width: 420px;
+}
+
+/* Lines the button up with the input, below the label row. */
+.keys-create__submit {
+  margin-top: calc(13px * 1.5 + var(--space-1));
+}
+
+.keys-password {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  max-width: 560px;
+}
+
+.keys-page__saved {
+  margin: 0;
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--status-ok);
+  border-radius: var(--radius-card);
+  color: var(--status-ok);
+  background: var(--surface);
+}
+
+.keys-table__scroll {
+  overflow-x: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  background: var(--surface);
+}
+
+.keys-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+.keys-table th,
+.keys-table td {
+  padding: var(--space-3) var(--space-4);
+  text-align: left;
+  vertical-align: middle;
+  border-top: 1px solid var(--border);
+  white-space: nowrap;
+}
+
+.keys-table thead th {
+  border-top: 0;
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
+}
+
+.keys-table__name {
+  font-weight: 600;
+  color: var(--text-primary);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.keys-table__mono {
+  font-family: var(--font-mono);
+  color: var(--text-secondary);
+}
+
+.keys-table__row--revoked td,
+.keys-table__row--revoked th {
+  color: var(--text-muted);
+}
+
+.keys-table__actions {
+  text-align: right;
+}
+
+.keys-table__revoke {
+  padding: var(--space-1) var(--space-3);
+}
+
+@media (max-width: 640px) {
+  .keys-create__row {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .keys-create__submit {
+    margin-top: 0;
+  }
+
+  .auth-card {
+    padding: var(--space-6) var(--space-4);
+  }
+}

@@ -1,4 +1,12 @@
 import type {
+  ApiKey,
+  ChangePasswordRequest,
+  CreatedApiKey,
+  CurrentUser,
+  LoginRequest,
+  SetupRequest,
+  SetupResult,
+  SetupStatus,
   CreateGatewayConfigurationRequest,
   CredentialField,
   Credentials,
@@ -288,6 +296,51 @@ function isCompatibilityResultLike(value: unknown): boolean {
   );
 }
 
+function isSetupStatusLike(value: unknown): boolean {
+  if (value === null || typeof value !== "object") return false;
+  const candidate = value as Record<string, unknown>;
+  return (
+    typeof candidate.setupRequired === "boolean" &&
+    isBooleanOrMissing(candidate.legacyApiKeyConfigured)
+  );
+}
+
+function isCurrentUserLike(value: unknown): boolean {
+  if (value === null || typeof value !== "object") return false;
+  return typeof (value as Record<string, unknown>).username === "string";
+}
+
+function isApiKeyLike(value: unknown): boolean {
+  if (value === null || typeof value !== "object") return false;
+  const candidate = value as Record<string, unknown>;
+  return (
+    typeof candidate.id === "string" &&
+    typeof candidate.name === "string" &&
+    typeof candidate.prefix === "string" &&
+    typeof candidate.createdAt === "string" &&
+    isStringOrNull(candidate.lastUsedAt) &&
+    isStringOrNull(candidate.revokedAt)
+  );
+}
+
+function isCreatedApiKeyLike(value: unknown): boolean {
+  return isApiKeyLike(value) && typeof (value as Record<string, unknown>).key === "string";
+}
+
+function isSetupResultLike(value: unknown): boolean {
+  return isCurrentUserLike(value) && isCreatedApiKeyLike((value as Record<string, unknown>).apiKey);
+}
+
+/** Keeps only the contract's fields so no unexpected secret lingers in a listed key. */
+function toApiKey(value: unknown): ApiKey {
+  const { id, name, prefix, createdAt, lastUsedAt, revokedAt } = value as ApiKey;
+  return { id, name, prefix, createdAt, lastUsedAt, revokedAt };
+}
+
+function toCreatedApiKey(value: unknown): CreatedApiKey {
+  return { ...toApiKey(value), key: (value as CreatedApiKey).key };
+}
+
 async function parseProblem(response: Response): Promise<ProblemDetails> {
   try {
     const body: unknown = await response.json();
@@ -298,6 +351,29 @@ async function parseProblem(response: Response): Promise<ProblemDetails> {
   return {};
 }
 
+export type UnauthorizedListener = () => void;
+
+const unauthorizedListeners = new Set<UnauthorizedListener>();
+
+/**
+ * Subscribes to 401 answers that mean the session ended. Login and setup
+ * answer 401 / 400 for wrong input, so they never notify. Returns the
+ * unsubscribe function.
+ */
+export function onUnauthorized(listener: UnauthorizedListener): () => void {
+  unauthorizedListeners.add(listener);
+  return () => {
+    unauthorizedListeners.delete(listener);
+  };
+}
+
+const ENDPOINTS_WITHOUT_SESSION = new Set([`${BASE}/auth/login`, `${BASE}/setup`]);
+
+function notifyUnauthorized(url: string): void {
+  if (ENDPOINTS_WITHOUT_SESSION.has(url)) return;
+  for (const listener of [...unauthorizedListeners]) listener();
+}
+
 async function requestRaw(
   url: string,
   init?: RequestInit,
@@ -305,10 +381,12 @@ async function requestRaw(
   const headers = new Headers(init?.headers);
   if (init?.body !== undefined) headers.set("Content-Type", "application/json");
 
-  const response = await fetch(url, { ...init, headers });
+  const response = await fetch(url, { ...init, headers, credentials: "same-origin" });
 
   if (!response.ok) {
-    throw new ApiError(response.status, await parseProblem(response));
+    const error = new ApiError(response.status, await parseProblem(response));
+    if (response.status === 401) notifyUnauthorized(url);
+    throw error;
   }
 
   if (response.status === 204) return { status: response.status, body: undefined };
@@ -542,6 +620,83 @@ export class HttpApiClient {
       throw malformedResponse(status, "POST /api/prompts", "a prompt response");
     }
     return body as PromptResponse;
+  }
+
+  /** Anonymous: whether first-run setup is pending and the legacy key is still set. */
+  async getSetupStatus(): Promise<SetupStatus> {
+    const { status, body } = await requestRaw(`${BASE}/setup/status`);
+    if (!isSetupStatusLike(body)) {
+      throw malformedResponse(status, "GET /api/setup/status", "a setup status");
+    }
+    const payload = body as { setupRequired: boolean; legacyApiKeyConfigured?: boolean };
+    return {
+      setupRequired: payload.setupRequired,
+      legacyApiKeyConfigured: payload.legacyApiKeyConfigured ?? false,
+    };
+  }
+
+  /**
+   * Creates the admin with the one-time setup code and signs them in. The
+   * response carries the first API key, the only time its secret is sent.
+   * 400 (wrong code, invalid input) and 409 (already set up) surface as ApiError.
+   */
+  async completeSetup(req: SetupRequest): Promise<SetupResult> {
+    const { status, body } = await requestRaw(`${BASE}/setup`, json("POST", req));
+    if (!isSetupResultLike(body)) {
+      throw malformedResponse(status, "POST /api/setup", "the admin and the first API key");
+    }
+    const payload = body as SetupResult;
+    return { username: payload.username, apiKey: toCreatedApiKey(payload.apiKey) };
+  }
+
+  /** 401 (wrong username or password) and 409 (setup required) surface as ApiError. */
+  async login(req: LoginRequest): Promise<CurrentUser> {
+    const { status, body } = await requestRaw(`${BASE}/auth/login`, json("POST", req));
+    if (!isCurrentUserLike(body)) {
+      throw malformedResponse(status, "POST /api/auth/login", "the signed-in user");
+    }
+    return { username: (body as CurrentUser).username };
+  }
+
+  async logout(): Promise<void> {
+    await requestRaw(`${BASE}/auth/logout`, json("POST"));
+  }
+
+  /** The signed-in admin; 401 when there is no session. */
+  async getCurrentUser(): Promise<CurrentUser> {
+    const { status, body } = await requestRaw(`${BASE}/auth/me`);
+    if (!isCurrentUserLike(body)) {
+      throw malformedResponse(status, "GET /api/auth/me", "the signed-in user");
+    }
+    return { username: (body as CurrentUser).username };
+  }
+
+  /** 400 (wrong current password, invalid new one) surfaces as ApiError. */
+  async changePassword(req: ChangePasswordRequest): Promise<void> {
+    await requestRaw(`${BASE}/auth/password`, json("PUT", req));
+  }
+
+  /** Every key, newest first, revoked ones included. */
+  async listApiKeys(): Promise<ApiKey[]> {
+    const { status, body } = await requestRaw(`${BASE}/api-keys`);
+    if (!Array.isArray(body) || !body.every(isApiKeyLike)) {
+      throw malformedResponse(status, "GET /api/api-keys", "a list of API keys");
+    }
+    return body.map(toApiKey);
+  }
+
+  /** The response is the only place the full key appears. 400 (invalid name) surfaces as ApiError. */
+  async createApiKey(name: string): Promise<CreatedApiKey> {
+    const { status, body } = await requestRaw(`${BASE}/api-keys`, json("POST", { name }));
+    if (!isCreatedApiKeyLike(body)) {
+      throw malformedResponse(status, "POST /api/api-keys", "the created API key");
+    }
+    return toCreatedApiKey(body);
+  }
+
+  /** Idempotent; 404 (unknown key) surfaces as ApiError. */
+  async revokeApiKey(id: string): Promise<void> {
+    await requestRaw(`${BASE}/api-keys/${encodeURIComponent(id)}`, json("DELETE"));
   }
 }
 

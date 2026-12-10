@@ -229,6 +229,63 @@ export interface GatewayCompatibilityResult {
   };
 }
 
+/** GET /api/setup/status. */
+export interface SetupStatus {
+  setupRequired: boolean;
+  /**
+   * True while the server still accepts the configured GATEWAY_API_KEY.
+   * Older backends omit it; the client normalizes that to false.
+   */
+  legacyApiKeyConfigured: boolean;
+}
+
+/** A managed API key as listed; the secret itself is never returned again. */
+export interface ApiKey {
+  id: string;
+  name: string;
+  /** First 8 characters of the secret part, for display as `aigw_{prefix}…`. */
+  prefix: string;
+  /** ISO 8601 UTC. */
+  createdAt: string;
+  lastUsedAt: string | null;
+  revokedAt: string | null;
+}
+
+/** A freshly created key: the only response that carries the full secret. */
+export interface CreatedApiKey extends ApiKey {
+  key: string;
+}
+
+/** POST /api/setup body. */
+export interface SetupRequest {
+  setupCode: string;
+  username: string;
+  password: string;
+}
+
+/** POST /api/setup 200 response. */
+export interface SetupResult {
+  username: string;
+  apiKey: CreatedApiKey;
+}
+
+/** POST /api/auth/login body. */
+export interface LoginRequest {
+  username: string;
+  password: string;
+}
+
+/** GET /api/auth/me and POST /api/auth/login 200 response. */
+export interface CurrentUser {
+  username: string;
+}
+
+/** PUT /api/auth/password body. */
+export interface ChangePasswordRequest {
+  currentPassword: string;
+  newPassword: string;
+}
+
 export interface ProblemDetails {
   status?: number;
   title?: string;

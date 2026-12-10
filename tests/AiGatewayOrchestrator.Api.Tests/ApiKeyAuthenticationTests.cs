@@ -111,30 +111,61 @@ public sealed class ApiKeyAuthenticationTests
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
     }
 
-    [Fact]
-    public async Task Development_WithoutConfiguredKey_LeavesApiOpenAndWarnsOnce()
+    // The Development "no key, no auth" mode is gone: without Auth:ApiKey the API still starts
+    // in every environment and still requires a session or a managed key.
+    [Theory]
+    [InlineData("Development")]
+    [InlineData("Production")]
+    [InlineData("Staging")]
+    public async Task WithoutLegacyKey_StartsAndStillRequiresAuthentication(string environment)
     {
-        using var factory = new GatewayApiFactory(apiKey: null);
+        using var factory = new GatewayApiFactory(apiKey: null, environment);
         factory.UseConfigurations();
         using var client = factory.CreateClient();
 
-        using var response = await client.GetAsync(ProtectedRoute);
+        using var protectedResponse = await client.GetAsync(ProtectedRoute);
+        using var health = await client.GetAsync(HealthRoute);
 
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        var warning = Assert.Single(factory.Logs.Entries, entry => entry.Message.Contains("Auth:ApiKey", StringComparison.Ordinal));
-        Assert.Equal(LogLevel.Warning, warning.Level);
+        await AssertUnauthorizedProblemDetailsAsync(protectedResponse);
+        Assert.Equal(HttpStatusCode.OK, health.StatusCode);
+        await factory.Repository.DidNotReceiveWithAnyArgs().GetAllOrderedByPriorityAsync(default);
     }
 
-    [Theory]
-    [InlineData("Production")]
-    [InlineData("Staging")]
-    public void NonDevelopment_WithoutConfiguredKey_FailsStartup(string environment)
+    [Fact]
+    public async Task WithoutLegacyKey_AnyXApiKeyIsRejected()
     {
-        using var factory = new GatewayApiFactory(apiKey: null, environment);
+        using var factory = new GatewayApiFactory(apiKey: null);
+        factory.UseConfigurations();
+        using var client = factory.CreateClientWithKey("");
 
-        var exception = Assert.ThrowsAny<Exception>(() => factory.CreateClient());
+        using var response = await client.GetAsync(ProtectedRoute);
 
-        Assert.Contains(ExceptionChain(exception), message => message.Contains("Auth:ApiKey is not configured", StringComparison.Ordinal));
+        await AssertUnauthorizedProblemDetailsAsync(response);
+    }
+
+    [Fact]
+    public async Task LegacyKeyConfigured_WarnsOnceAtStartupWithoutTheKey()
+    {
+        using var factory = new GatewayApiFactory();
+        using var client = factory.CreateClient();
+
+        using var response = await client.GetAsync(HealthRoute);
+
+        var warning = Assert.Single(factory.Logs.Entries, entry => entry.Message.Contains("Auth:ApiKey", StringComparison.Ordinal));
+        Assert.Equal(LogLevel.Warning, warning.Level);
+        Assert.Contains("managed API key", warning.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain(GatewayApiFactory.TestApiKey, warning.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task NoLegacyKey_NoLegacyWarning()
+    {
+        using var factory = new GatewayApiFactory(apiKey: null);
+        using var client = factory.CreateClient();
+
+        using var response = await client.GetAsync(HealthRoute);
+
+        Assert.DoesNotContain(factory.Logs.Entries, entry => entry.Message.Contains("Auth:ApiKey", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -186,11 +217,5 @@ public sealed class ApiKeyAuthenticationTests
         Assert.Equal(401, body.RootElement.GetProperty("status").GetInt32());
         Assert.Equal("Unauthorized", body.RootElement.GetProperty("title").GetString());
         Assert.False(string.IsNullOrWhiteSpace(body.RootElement.GetProperty("detail").GetString()));
-    }
-
-    private static IEnumerable<string> ExceptionChain(Exception exception)
-    {
-        for (Exception? current = exception; current is not null; current = current.InnerException)
-            yield return current.Message;
     }
 }
