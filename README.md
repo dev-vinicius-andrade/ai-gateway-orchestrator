@@ -203,6 +203,7 @@ Limits:
 
 - Only `anthropic-subscription` and `anthropic-api-key` gateways are used; `api-key` (OpenAI-compatible) gateways are skipped.
 - An `anthropic-api-key` gateway with a `baseUrl` credential relays to that Anthropic-compatible service instead of Anthropic. To find out whether a saved gateway can serve Claude Code, run `POST /api/gateway-configurations/{id}/compatibility`; if an `api-key` gateway's service also speaks the Anthropic streaming format (verdict `convertible`), `POST /api/gateway-configurations/{id}/claude-code-copy` creates the `anthropic-api-key` copy the relay can use.
+- Anthropic accepts a subscription OAuth token only on Claude Code's own requests; the relay forwards those untouched, so they work, but the compatibility checks and the Playground send their own requests and get a bare HTTP 429 `rate_limit_error` (no `anthropic-ratelimit-unified-*` headers, which a real usage limit carries). The checks report that case as verdict `claude-code-only`, with the last time the gateway served a request from the routing history.
 - Request bodies up to 32 MB are accepted (Anthropic's own limit).
 - The gateway's configured model replaces the model Claude Code asks for.
 - Text streams live, but thinking blocks and tool calls are delivered whole once each one is complete (so an interruption never leaves half a tool call or a thinking block without its signature). Claude Code therefore shows them in one piece instead of token by token.

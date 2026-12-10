@@ -127,7 +127,8 @@ function isClaudeCodeVerdictLike(value: unknown): boolean {
   return (
     (candidate.verdict === "ready" ||
       candidate.verdict === "convertible" ||
-      candidate.verdict === "unsupported") &&
+      candidate.verdict === "unsupported" ||
+      candidate.verdict === "claude-code-only") &&
     typeof candidate.message === "string"
   );
 }

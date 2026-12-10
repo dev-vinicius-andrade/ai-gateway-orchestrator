@@ -152,7 +152,50 @@ public sealed class HttpGatewayCompatibilityProbeTests
 
         Assert.Equal(CompatibilityOutcome.Failed, result.Outcome);
         Assert.Equal(401, result.HttpStatus);
-        Assert.Equal("HTTP 401: invalid x-api-key: ***", result.Detail);
+        Assert.Equal("HTTP 401: authentication_error: invalid x-api-key: ***", result.Detail);
+    }
+
+    [Fact]
+    public async Task HttpError_AppendsRateLimitHeadersAndRequestId()
+    {
+        _handler.Respond = _ =>
+        {
+            var response = Json(HttpStatusCode.TooManyRequests, """{"type":"error","error":{"type":"rate_limit_error","message":"Error"}}""");
+            response.Headers.TryAddWithoutValidation("retry-after", "120");
+            response.Headers.TryAddWithoutValidation("anthropic-ratelimit-unified-status", "rejected");
+            response.Headers.TryAddWithoutValidation("request-id", "req_123");
+            response.Headers.TryAddWithoutValidation("x-unrelated", "ignored");
+            return response;
+        };
+
+        var result = await CreateSut().RunAsync(Gateway("api-key"), CompatibilityCheck.AnthropicMessages);
+
+        Assert.Equal(
+            "HTTP 429: rate_limit_error: Error (retry-after: 120; anthropic-ratelimit-unified-status: rejected; request-id: req_123)",
+            result.Detail);
+    }
+
+    [Theory]
+    [InlineData("anthropic-subscription", false, CompatibilityCheck.AnthropicStream, true)]
+    [InlineData("anthropic-subscription", false, CompatibilityCheck.AnthropicMessages, true)]
+    [InlineData("anthropic-subscription", true, CompatibilityCheck.AnthropicStream, false)]
+    [InlineData("anthropic-api-key", false, CompatibilityCheck.AnthropicStream, false)]
+    public async Task Bare429RateLimitOnSubscription_IsFlaggedAsRefusedOutsideClaudeCode(
+        string providerType, bool withUnifiedHeader, CompatibilityCheck check, bool expected)
+    {
+        _handler.Respond = _ =>
+        {
+            var response = Json(HttpStatusCode.TooManyRequests, """{"type":"error","error":{"type":"rate_limit_error","message":"Error"}}""");
+            if (withUnifiedHeader)
+                response.Headers.TryAddWithoutValidation("anthropic-ratelimit-unified-status", "rejected");
+            return response;
+        };
+        var gateway = GatewayConfiguration.Create("sub", providerType, Priority.From(1), "claude-opus-5-5", EffortLevel.Medium, false,
+            new Dictionary<string, string> { ["oauthAccessToken"] = Key, ["apiKey"] = Key });
+
+        var result = await CreateSut().RunAsync(gateway, check);
+
+        Assert.Equal(expected, result.RefusedOutsideClaudeCode);
     }
 
     [Fact]
@@ -181,13 +224,13 @@ public sealed class HttpGatewayCompatibilityProbeTests
     }
 
     [Fact]
-    public async Task HttpError_LongUpstreamMessage_IsCappedAt200Characters()
+    public async Task HttpError_LongUpstreamMessage_IsCappedAt300Characters()
     {
         _handler.Respond = _ => Json(HttpStatusCode.BadRequest, $$$"""{"error":{"message":"{{{new string('m', 500)}}}"}}""");
 
         var result = await CreateSut().RunAsync(Gateway("api-key"), CompatibilityCheck.OpenAiChat);
 
-        Assert.Equal(200, result.Detail!.Length);
+        Assert.Equal(300, result.Detail!.Length);
     }
 
     [Fact]

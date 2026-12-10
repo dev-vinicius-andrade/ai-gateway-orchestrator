@@ -89,7 +89,7 @@ public sealed class GatewayCompatibilityEndpointTests
         Assert.Equal(0, checks[0].GetProperty("durationMs").GetInt64());
         Assert.Equal("failed", checks[2].GetProperty("outcome").GetString());
         Assert.Equal(404, checks[2].GetProperty("httpStatus").GetInt32());
-        Assert.Equal("HTTP 404: model not found for ***", checks[2].GetProperty("detail").GetString());
+        Assert.Equal("HTTP 404: not_found_error: model not found for ***", checks[2].GetProperty("detail").GetString());
         Assert.Equal("unsupported", body.RootElement.GetProperty("claudeCode").GetProperty("verdict").GetString());
         Assert.All(handler.Requests, request => Assert.StartsWith(BaseUrl, request));
     }

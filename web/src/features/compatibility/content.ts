@@ -20,6 +20,7 @@ export const compatibilityContent = {
     ready: "Works with Claude Code",
     convertible: "Needs a Claude Code copy",
     unsupported: "Not compatible",
+    "claude-code-only": "Claude Code only",
   },
   outcome: {
     passed: "Passed",

@@ -14,6 +14,7 @@ const VERDICT_TONE: Record<ClaudeCodeVerdict, StatusBadgeTone> = {
   ready: "ok",
   convertible: "warn",
   unsupported: "error",
+  "claude-code-only": "neutral",
 };
 
 const OUTCOME_TONE: Record<CompatibilityOutcome, StatusBadgeTone> = {

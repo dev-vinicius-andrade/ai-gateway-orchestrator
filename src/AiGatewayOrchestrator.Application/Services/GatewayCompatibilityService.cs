@@ -4,24 +4,30 @@ using AiGatewayOrchestrator.Application.Models;
 using AiGatewayOrchestrator.Domain.Entities;
 using AiGatewayOrchestrator.Domain.Exceptions;
 using AiGatewayOrchestrator.Domain.Interfaces;
+using AiGatewayOrchestrator.Domain.ValueObjects;
 
 namespace AiGatewayOrchestrator.Application.Services;
 
 /// <summary>
 /// Runs the protocol checks against a gateway one after another (the probe gives each its own
 /// deadline) and decides whether Claude Code can use it. Check ids, outcomes and verdicts
-/// (ready / convertible / unsupported) are a frontend contract. Only the Anthropic stream
+/// (ready / convertible / unsupported / claude-code-only) are a frontend contract. Only the Anthropic stream
 /// check decides the verdict: it is what Claude Code uses through the /v1/messages relay.
 /// </summary>
 public sealed class GatewayCompatibilityService(
     IGatewayConfigurationRepository repository,
-    IGatewayCompatibilityProbe probe) : IGatewayCompatibilityService
+    IGatewayCompatibilityProbe probe,
+    IRoutingHistoryStore historyStore) : IGatewayCompatibilityService
 {
     public const string NotApplicableToAnthropic = "not applicable to Anthropic gateways";
 
     private const string Ready = "ready";
     private const string Convertible = "convertible";
     private const string Unsupported = "unsupported";
+    private const string ClaudeCodeOnly = "claude-code-only";
+
+    private const string ClaudeCodeOnlyMessage =
+        "Anthropic accepts this subscription token only on Claude Code's own requests, so these test requests are refused. Claude Code through the /v1/messages relay is not affected.";
 
     private const string ReadyMessage = "Claude Code can use this gateway through the /v1/messages relay.";
     private const string ConvertibleMessage =
@@ -35,7 +41,40 @@ public sealed class GatewayCompatibilityService(
     {
         var gateway = await FetchConfigurationOrThrowAsync(gatewayId, cancellationToken);
         var results = await RunChecksAsync(gateway, cancellationToken);
-        return Respond(gateway, probe.ResolveBaseUrl(gateway), results);
+        var claudeCode = await DecideClaudeCodeAsync(gateway, StreamResultOf(results), cancellationToken);
+        return Respond(gateway, probe.ResolveBaseUrl(gateway), results, claudeCode);
+    }
+
+    private static CompatibilityCheckResult StreamResultOf(IReadOnlyList<CompatibilityCheckResult> results) =>
+        results.Single(result => result.Check == CompatibilityCheck.AnthropicStream);
+
+    private async Task<ClaudeCodeCompatibilityResponse> DecideClaudeCodeAsync(
+        GatewayConfiguration gateway,
+        CompatibilityCheckResult stream,
+        CancellationToken cancellationToken)
+    {
+        if (!stream.RefusedOutsideClaudeCode)
+            return DecideClaudeCode(gateway.ProviderType, stream);
+
+        var lastServed = await LastServedAtAsync(gateway.Id, cancellationToken);
+        var evidence = lastServed is { } at
+            ? $" It last served a request successfully at {at.UtcDateTime:yyyy-MM-dd HH:mm} UTC."
+            : " Send a prompt from Claude Code and check History to confirm.";
+        return Verdict(ClaudeCodeOnly, ClaudeCodeOnlyMessage + evidence);
+    }
+
+    // History is best effort here: a store failure only drops the evidence sentence.
+    private async Task<DateTimeOffset?> LastServedAtAsync(Guid gatewayId, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var entries = await historyStore.GetRecentAsync(RoutingHistoryLimit.From(RoutingHistoryLimit.MaxValue), cancellationToken);
+            return entries.FirstOrDefault(entry => entry.Attempts.Any(attempt => attempt.GatewayId == gatewayId && attempt.Succeeded))?.OccurredAt;
+        }
+        catch (Exception) when (!cancellationToken.IsCancellationRequested)
+        {
+            return null;
+        }
     }
 
     private async Task<GatewayConfiguration> FetchConfigurationOrThrowAsync(Guid gatewayId, CancellationToken cancellationToken)
@@ -90,7 +129,8 @@ public sealed class GatewayCompatibilityService(
     private static GatewayCompatibilityResponse Respond(
         GatewayConfiguration gateway,
         string? baseUrl,
-        IReadOnlyList<CompatibilityCheckResult> results) =>
+        IReadOnlyList<CompatibilityCheckResult> results,
+        ClaudeCodeCompatibilityResponse claudeCode) =>
         new()
         {
             GatewayId = gateway.Id,
@@ -100,6 +140,6 @@ public sealed class GatewayCompatibilityService(
             ModelId = gateway.ModelId,
             CheckedAt = DateTimeOffset.UtcNow,
             Checks = results.Select(result => (CompatibilityCheckResponse)result).ToList(),
-            ClaudeCode = DecideClaudeCode(gateway.ProviderType, results.Single(result => result.Check == CompatibilityCheck.AnthropicStream)),
+            ClaudeCode = claudeCode,
         };
 }

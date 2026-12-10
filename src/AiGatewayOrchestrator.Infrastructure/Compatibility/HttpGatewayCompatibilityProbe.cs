@@ -117,7 +117,7 @@ internal sealed class HttpGatewayCompatibilityProbe(
         var body = await response.Content.ReadAsStringAsync(deadline);
 
         if (!response.IsSuccessStatusCode)
-            return CompatibilityCheckResult.Failed(CompatibilityCheck.OpenAiChat, status, CompatibilityText.DescribeHttpError(status, body, SecretsOf(gateway)));
+            return CompatibilityCheckResult.Failed(CompatibilityCheck.OpenAiChat, status, CompatibilityText.DescribeHttpError(status, body, SecretsOf(gateway), DiagnosticHeaders(response)));
 
         return CompatibilityText.TryParse(body) is JsonObject completion && completion["choices"] is JsonArray choices
             ? CompatibilityCheckResult.Passed(CompatibilityCheck.OpenAiChat, status, CompatibilityText.Replied(ChatCompletionText(choices), SecretsOf(gateway)))
@@ -132,7 +132,8 @@ internal sealed class HttpGatewayCompatibilityProbe(
         var body = await response.Content.ReadAsStringAsync(deadline);
 
         if (!response.IsSuccessStatusCode)
-            return CompatibilityCheckResult.Failed(CompatibilityCheck.AnthropicMessages, status, CompatibilityText.DescribeHttpError(status, body, SecretsOf(gateway)));
+            return CompatibilityCheckResult.Failed(CompatibilityCheck.AnthropicMessages, status, CompatibilityText.DescribeHttpError(status, body, SecretsOf(gateway), DiagnosticHeaders(response)))
+                with { RefusedOutsideClaudeCode = IsRefusedOutsideClaudeCode(gateway, response, body) };
 
         return CompatibilityText.TryParse(body) is JsonObject message && CompatibilityText.StringOf(message["type"]) == "message"
             ? CompatibilityCheckResult.Passed(CompatibilityCheck.AnthropicMessages, status, CompatibilityText.Replied(AnthropicMessageText(message), SecretsOf(gateway)))
@@ -168,9 +169,21 @@ internal sealed class HttpGatewayCompatibilityProbe(
         var body = await response.Content.ReadAsStringAsync(deadline);
         var detail = response.IsSuccessStatusCode
             ? $"HTTP {status} but the reply was not streamed: {CompatibilityText.Snippet(body, SecretsOf(gateway))}"
-            : CompatibilityText.DescribeHttpError(status, body, SecretsOf(gateway));
-        return CompatibilityCheckResult.Failed(CompatibilityCheck.AnthropicStream, status, detail);
+            : CompatibilityText.DescribeHttpError(status, body, SecretsOf(gateway), DiagnosticHeaders(response));
+        return CompatibilityCheckResult.Failed(CompatibilityCheck.AnthropicStream, status, detail)
+            with { RefusedOutsideClaudeCode = IsRefusedOutsideClaudeCode(gateway, response, body) };
     }
+
+    // Anthropic refuses subscription OAuth tokens on requests that are not Claude Code's own with a
+    // bare 429 rate_limit_error. A real subscription usage limit is also a 429 but carries the
+    // anthropic-ratelimit-unified-* headers, so their absence tells the two apart.
+    internal static bool IsRefusedOutsideClaudeCode(GatewayConfiguration gateway, HttpResponseMessage response, string body) =>
+        string.Equals(gateway.ProviderType, AnthropicProviderTypes.Subscription, StringComparison.OrdinalIgnoreCase)
+        && (int)response.StatusCode == 429
+        && CompatibilityText.TryParse(body) is JsonObject json
+        && json["error"] is JsonObject error
+        && CompatibilityText.StringOf(error["type"]) == "rate_limit_error"
+        && !response.Headers.Any(header => header.Key.StartsWith("anthropic-ratelimit-unified-", StringComparison.OrdinalIgnoreCase));
 
     // Reads until message_stop / an error event, the end of the stream, the deadline or a broken
     // connection; how it stopped is part of the failure detail. Only the caller's own
@@ -271,6 +284,29 @@ internal sealed class HttpGatewayCompatibilityProbe(
         message["content"] is JsonArray content
             ? content.OfType<JsonObject>().Select(block => CompatibilityText.StringOf(block["text"])).FirstOrDefault(text => text is not null)
             : null;
+
+    // Non-secret response headers that explain a refusal (rate limits, subscription usage
+    // windows) and the request id Anthropic support asks for; null when none were sent.
+    private static readonly string[] DiagnosticHeaderNames =
+    [
+        "retry-after",
+        "anthropic-ratelimit-unified-status",
+        "anthropic-ratelimit-unified-reset",
+        "anthropic-ratelimit-unified-representative-claim",
+        "anthropic-ratelimit-requests-remaining",
+        "anthropic-ratelimit-tokens-remaining",
+        "x-should-retry",
+        "request-id",
+    ];
+
+    internal static string? DiagnosticHeaders(HttpResponseMessage response)
+    {
+        var parts = DiagnosticHeaderNames
+            .Select(name => response.Headers.TryGetValues(name, out var values) ? $"{name}: {string.Join(",", values)}" : null)
+            .OfType<string>()
+            .ToList();
+        return parts.Count == 0 ? null : string.Join("; ", parts);
+    }
 
     private static bool IsJson(MediaTypeHeaderValue? contentType) =>
         string.Equals(contentType?.MediaType, "application/json", StringComparison.OrdinalIgnoreCase);

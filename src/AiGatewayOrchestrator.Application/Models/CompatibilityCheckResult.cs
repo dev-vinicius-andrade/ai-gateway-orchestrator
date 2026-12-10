@@ -22,4 +22,11 @@ public sealed record CompatibilityCheckResult(
         new(check, CompatibilityOutcome.Skipped, HttpStatus: null, DurationMs: 0, detail);
 
     public bool IsPassed => Outcome == CompatibilityOutcome.Passed;
+
+    /// <summary>
+    /// True when Anthropic refused a subscription token because the request did not come from
+    /// Claude Code (HTTP 429 <c>rate_limit_error</c> without any subscription rate-limit header).
+    /// Claude Code's own requests through the relay are not affected.
+    /// </summary>
+    public bool RefusedOutsideClaudeCode { get; init; }
 }

@@ -4,6 +4,7 @@ using AiGatewayOrchestrator.Application.Services;
 using AiGatewayOrchestrator.Domain.Entities;
 using AiGatewayOrchestrator.Domain.Exceptions;
 using AiGatewayOrchestrator.Domain.Interfaces;
+using AiGatewayOrchestrator.Domain.Records;
 using AiGatewayOrchestrator.Domain.ValueObjects;
 using NSubstitute;
 using Xunit;
@@ -15,7 +16,53 @@ public sealed class GatewayCompatibilityServiceTests
     private readonly IGatewayConfigurationRepository _repository = Substitute.For<IGatewayConfigurationRepository>();
     private readonly IGatewayCompatibilityProbe _probe = Substitute.For<IGatewayCompatibilityProbe>();
 
-    private GatewayCompatibilityService CreateSut() => new(_repository, _probe);
+    private readonly IRoutingHistoryStore _history = Substitute.For<IRoutingHistoryStore>();
+
+    private GatewayCompatibilityService CreateSut() => new(_repository, _probe, _history);
+
+    private void SubscriptionRefusedOutsideClaudeCode()
+    {
+        ProbeReturns(CompatibilityCheck.AnthropicMessages,
+            CompatibilityCheckResult.Failed(CompatibilityCheck.AnthropicMessages, 429, "HTTP 429: rate_limit_error: Error") with { RefusedOutsideClaudeCode = true });
+        ProbeReturns(CompatibilityCheck.AnthropicStream,
+            CompatibilityCheckResult.Failed(CompatibilityCheck.AnthropicStream, 429, "HTTP 429: rate_limit_error: Error") with { RefusedOutsideClaudeCode = true });
+    }
+
+    private static RoutingHistoryEntry HistoryEntry(DateTimeOffset at, Guid gatewayId, bool succeeded) =>
+        new(Guid.CreateVersion7(), at, succeeded ? RoutingOutcome.Succeeded : RoutingOutcome.Failed, null, null, null, null, 10,
+            [new RoutingAttempt(1, gatewayId, "sub", "anthropic-subscription", succeeded, succeeded ? null : "HTTP 429")]);
+
+    [Fact]
+    public async Task CheckAsync_SubscriptionRefusedOutsideClaudeCode_IsClaudeCodeOnlyWithLastServedTime()
+    {
+        var gateway = StoreGateway("anthropic-subscription");
+        SubscriptionRefusedOutsideClaudeCode();
+        _history.GetRecentAsync(Arg.Any<RoutingHistoryLimit>(), Arg.Any<CancellationToken>()).Returns(
+        [
+            HistoryEntry(new DateTimeOffset(2026, 12, 10, 1, 0, 0, TimeSpan.Zero), gateway.Id, succeeded: false),
+            HistoryEntry(new DateTimeOffset(2026, 12, 10, 0, 53, 0, TimeSpan.Zero), gateway.Id, succeeded: true),
+        ]);
+
+        var response = await CreateSut().CheckAsync(gateway.Id);
+
+        Assert.Equal("claude-code-only", response.ClaudeCode.Verdict);
+        Assert.Contains("only on Claude Code's own requests", response.ClaudeCode.Message);
+        Assert.EndsWith("It last served a request successfully at 2026-12-10 00:53 UTC.", response.ClaudeCode.Message);
+    }
+
+    [Fact]
+    public async Task CheckAsync_SubscriptionRefusedWithoutHistory_AsksForAClaudeCodePrompt()
+    {
+        var gateway = StoreGateway("anthropic-subscription");
+        SubscriptionRefusedOutsideClaudeCode();
+        _history.GetRecentAsync(Arg.Any<RoutingHistoryLimit>(), Arg.Any<CancellationToken>())
+            .Returns<IReadOnlyList<RoutingHistoryEntry>>(_ => throw new InvalidOperationException("db down"));
+
+        var response = await CreateSut().CheckAsync(gateway.Id);
+
+        Assert.Equal("claude-code-only", response.ClaudeCode.Verdict);
+        Assert.EndsWith("Send a prompt from Claude Code and check History to confirm.", response.ClaudeCode.Message);
+    }
 
     private GatewayConfiguration StoreGateway(string providerType)
     {

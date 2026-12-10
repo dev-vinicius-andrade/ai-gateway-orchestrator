@@ -98,6 +98,23 @@ describe("Compatibility page", () => {
     expect(within(card).queryByText("Not compatible")).not.toBeInTheDocument();
   });
 
+  it("shows the Claude Code only verdict without the copy button", async () => {
+    const user = userEvent.setup();
+    installFetchStub({
+      initialConfigs: [alpha],
+      compatibility: () =>
+        Promise.resolve(jsonResponse(200, result(alpha, "claude-code-only", "Anthropic accepts this subscription token only on Claude Code's own requests."))),
+    });
+    renderApp("/compatibility");
+
+    const card = await cardFor("Alpha");
+    await user.click(within(card).getByRole("button", { name: "Run checks" }));
+
+    expect(await within(card).findByText("Claude Code only")).toBeInTheDocument();
+    expect(within(card).getByText(/only on Claude Code's own requests/)).toBeInTheDocument();
+    expect(within(card).queryByRole("button", { name: "Create Claude Code copy" })).not.toBeInTheDocument();
+  });
+
   it("shows a busy card while checking, then the verdict, message and check rows", async () => {
     const user = userEvent.setup();
     const pending = deferred<Response>();

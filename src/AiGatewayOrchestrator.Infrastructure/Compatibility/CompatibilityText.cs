@@ -11,7 +11,7 @@ namespace AiGatewayOrchestrator.Infrastructure.Compatibility;
 /// </summary>
 internal static partial class CompatibilityText
 {
-    public const int MaxDetailLength = 200;
+    public const int MaxDetailLength = 300;
     public const int MaxBodySnippetLength = 120;
     public const int MaxReplyLength = 40;
     public const string Mask = "***";
@@ -20,13 +20,18 @@ internal static partial class CompatibilityText
     public static string? Clean(string? text, IReadOnlyList<string> secrets) =>
         text is null ? null : Cut(Collapse(MaskSecrets(text, secrets)), MaxDetailLength);
 
-    /// <summary>"HTTP 404", or "HTTP 404: &lt;upstream error message or start of the body&gt;".</summary>
-    public static string DescribeHttpError(int status, string body, IReadOnlyList<string> secrets)
+    /// <summary>
+    /// "HTTP 404", or "HTTP 404: &lt;upstream error (type: message) or start of the body&gt;",
+    /// followed by the diagnostic response headers in parentheses when there are any.
+    /// </summary>
+    public static string DescribeHttpError(int status, string body, IReadOnlyList<string> secrets, string? diagnostics = null)
     {
-        var reason = ErrorMessageOf(TryParse(body)) is { } message
+        var parsed = TryParse(body);
+        var reason = (AnthropicErrorOf(parsed) ?? ErrorMessageOf(parsed)) is { } message
             ? Clean(message, secrets)!
             : Snippet(body, secrets);
-        return reason.Length == 0 ? $"HTTP {status}" : $"HTTP {status}: {reason}";
+        var text = reason.Length == 0 ? $"HTTP {status}" : $"HTTP {status}: {reason}";
+        return string.IsNullOrWhiteSpace(diagnostics) ? text : $"{text} ({diagnostics})";
     }
 
     /// <summary>The first <see cref="MaxBodySnippetLength"/> characters of a body, masked and collapsed.</summary>

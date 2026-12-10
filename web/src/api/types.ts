@@ -114,7 +114,7 @@ export interface PromptResponse {
 
 export type CompatibilityCheckId = "openai-chat" | "anthropic-messages" | "anthropic-stream";
 export type CompatibilityOutcome = "passed" | "failed" | "skipped";
-export type ClaudeCodeVerdict = "ready" | "convertible" | "unsupported";
+export type ClaudeCodeVerdict = "ready" | "convertible" | "unsupported" | "claude-code-only";
 
 export interface CompatibilityCheck {
   /** Usually a CompatibilityCheckId; displayed by its label. */
