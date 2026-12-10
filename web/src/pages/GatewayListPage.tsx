@@ -11,6 +11,7 @@ import { ConfirmDeleteDialog } from "../features/gateway-list/ConfirmDeleteDialo
 import { GatewayActivityBadges } from "../features/gateway-list/GatewayActivityBadges";
 import { isSwitchOnLocked } from "../features/gateway-list/activity";
 import { useEnabledSwitches } from "../features/gateway-list/useEnabledSwitches";
+import { useParkedGateways } from "../features/gateway-list/useParkedGateways";
 import { gatewayListCopy } from "../features/gateway-list/copy";
 import { nextDefaultPriority } from "../features/gateway-form/validation";
 import type { GatewayNewPageState } from "./GatewayNewPage";
@@ -79,6 +80,7 @@ export function GatewayListPage() {
     replaceItem,
   } = useGatewayConfigs();
   const switches = useEnabledSwitches(replaceItem);
+  const parkedIds = useParkedGateways();
   const navigate = useNavigate();
   const location = useLocation();
   const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
@@ -342,6 +344,9 @@ export function GatewayListPage() {
                       : gatewayListCopy.typeOffNote(config.providerType)}
                   </p>
                 )}
+                {!config.enabled && parkedIds.has(config.id) ? (
+                  <p className="gateway-list__note">{gatewayListCopy.parkedNote}</p>
+                ) : null}
                 {enabledSwitch.error ? (
                   <p className="gateway-list__note gateway-list__note--error" role="alert">
                     {enabledSwitch.error}

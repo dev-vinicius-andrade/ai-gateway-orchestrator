@@ -13,9 +13,11 @@ public sealed class GatewayConfigurationApplicationService(
     IGatewayConfigurationRepository repository,
     IEnumerable<IGatewayProvider> providers,
     IProviderTypePolicy providerTypePolicy,
-    IModelCatalogCache modelCatalogCache) : IGatewayConfigurationApplicationService
+    IModelCatalogCache modelCatalogCache,
+    IGatewayHealthTracker healthTracker) : IGatewayConfigurationApplicationService
 {
     private static readonly IReadOnlyDictionary<string, string> NoCredentials = new Dictionary<string, string>();
+
     public async Task<GatewayConfigurationResponse> CreateAsync(
         CreateGatewayConfigurationRequest request,
         CancellationToken cancellationToken = default)
@@ -26,19 +28,20 @@ public sealed class GatewayConfigurationApplicationService(
         EnsureRequiredCredentials(configuration);
         var saved = await repository.AddAsync(configuration, cancellationToken);
         modelCatalogCache.Invalidate();
-        return ToResponse(saved);
+        return await ToResponseAsync(saved, cancellationToken);
     }
 
     public async Task<GatewayConfigurationResponse> GetByIdAsync(Guid id, CancellationToken cancellationToken = default)
     {
         var configuration = await FetchOrThrowAsync(id, cancellationToken);
-        return ToResponse(configuration);
+        return await ToResponseAsync(configuration, cancellationToken);
     }
 
     public async Task<IReadOnlyList<GatewayConfigurationResponse>> GetAllAsync(CancellationToken cancellationToken = default)
     {
         var configurations = await repository.GetAllOrderedByPriorityAsync(cancellationToken);
-        return configurations.Select(ToResponse).ToList();
+        var board = await healthTracker.GetBoardAsync(cancellationToken);
+        return configurations.Select(configuration => ToResponse(configuration, board)).ToList();
     }
 
     public async Task<GatewayConfigurationResponse> UpdateAsync(
@@ -47,22 +50,41 @@ public sealed class GatewayConfigurationApplicationService(
         CancellationToken cancellationToken = default)
     {
         var configuration = await FetchOrThrowAsync(id, cancellationToken);
+        var wasEnabled = configuration.Enabled;
         EnsureCanBeEnabled(configuration.ProviderType, configuration.Enabled, request.Enabled);
         ApplyUpdates(configuration, request);
         EnsureRequiredCredentials(configuration);
         await repository.UpdateAsync(configuration, cancellationToken);
         modelCatalogCache.Invalidate();
-        return ToResponse(configuration);
+        await ResetHealthWhenSwitchedOnAsync(configuration, wasEnabled, cancellationToken);
+        return await ToResponseAsync(configuration, cancellationToken);
     }
 
     public async Task<GatewayConfigurationResponse> SetEnabledAsync(Guid id, bool enabled, CancellationToken cancellationToken = default)
     {
         var configuration = await FetchOrThrowAsync(id, cancellationToken);
+        var wasEnabled = configuration.Enabled;
         EnsureCanBeEnabled(configuration.ProviderType, configuration.Enabled, enabled);
         ApplyEnabled(configuration, enabled);
         await repository.UpdateAsync(configuration, cancellationToken);
         modelCatalogCache.Invalidate();
-        return ToResponse(configuration);
+        await ResetHealthWhenSwitchedOnAsync(configuration, wasEnabled, cancellationToken);
+        return await ToResponseAsync(configuration, cancellationToken);
+    }
+
+    public async Task ResetHealthAsync(Guid id, CancellationToken cancellationToken = default)
+    {
+        var configuration = await FetchOrThrowAsync(id, cancellationToken);
+        await healthTracker.ResetAsync(configuration.Id, cancellationToken);
+    }
+
+    // Switching a gateway on (a parked one included) gives it a clean circuit breaker.
+    private async Task ResetHealthWhenSwitchedOnAsync(GatewayConfiguration configuration, bool wasEnabled, CancellationToken cancellationToken)
+    {
+        if (wasEnabled || !configuration.Enabled)
+            return;
+
+        await healthTracker.ResetAsync(configuration.Id, cancellationToken);
     }
 
     public async Task DeleteAsync(Guid id, CancellationToken cancellationToken = default)
@@ -218,11 +240,15 @@ public sealed class GatewayConfigurationApplicationService(
         throw InvalidGatewayConfigurationException.ProviderTypeDisabled(providerType);
     }
 
-    private GatewayConfigurationResponse ToResponse(GatewayConfiguration configuration) =>
+    private async Task<GatewayConfigurationResponse> ToResponseAsync(GatewayConfiguration configuration, CancellationToken cancellationToken) =>
+        ToResponse(configuration, await healthTracker.GetBoardAsync(cancellationToken));
+
+    private GatewayConfigurationResponse ToResponse(GatewayConfiguration configuration, GatewayHealthBoard board) =>
         GatewayConfigurationResponse.From(
             configuration,
             providerTypePolicy.IsEnabled(configuration.ProviderType),
-            CredentialSchemaOf(configuration.ProviderType));
+            CredentialSchemaOf(configuration.ProviderType),
+            GatewayHealthResponse.From(board.Of(configuration.Id), board.Now, healthTracker.MaxTrips));
 
     private CredentialSchema CredentialSchemaOf(string providerType) =>
         ProviderTypePolicy.CredentialSchemaOf(providers, providerType);

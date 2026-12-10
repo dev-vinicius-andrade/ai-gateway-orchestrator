@@ -1,5 +1,6 @@
 using AiGatewayOrchestrator.Application.Interfaces;
 using AiGatewayOrchestrator.Application.Models;
+using AiGatewayOrchestrator.Application.Services.Relay;
 using AiGatewayOrchestrator.Domain.Entities;
 using AiGatewayOrchestrator.Domain.Exceptions;
 using AiGatewayOrchestrator.Domain.Interfaces;
@@ -10,11 +11,12 @@ namespace AiGatewayOrchestrator.Application.Services;
 
 /// <summary>
 /// Routes a prompt through the active gateways in priority order, failing over with a
-/// summarized context. Inactive gateways (turned off, or their provider type disabled in the
-/// server configuration) are skipped and never appear in the attempts. Every routing that
-/// reaches the gateways (served or all failed) is recorded in the routing history; recording
-/// failures are logged and never change the outcome. Nothing is recorded when no gateway is
-/// active or the caller cancelled.
+/// summarized context, in one pass. Inactive gateways (turned off, or their provider type
+/// disabled in the server configuration) and gateways the circuit breaker marked down are
+/// skipped and never appear in the attempts; every attempt's outcome is reported to the
+/// gateway health tracker. Every routing that reaches the gateways (served or all failed) is
+/// recorded in the routing history; recording failures are logged and never change the
+/// outcome. Nothing is recorded when no gateway is available or the caller cancelled.
 /// </summary>
 public sealed class RoutingEngine(
     IGatewayConfigurationRepository configurationRepository,
@@ -22,6 +24,7 @@ public sealed class RoutingEngine(
     IProviderTypePolicy providerTypePolicy,
     IContextSummarizer contextSummarizer,
     IRoutingHistoryStore historyStore,
+    IGatewayHealthTracker healthTracker,
     TimeProvider timeProvider,
     ILogger<RoutingEngine> logger) : IRoutingEngine
 {
@@ -29,11 +32,14 @@ public sealed class RoutingEngine(
     {
         var occurredAt = timeProvider.GetUtcNow();
         var startedAt = timeProvider.GetTimestamp();
+        var call = RelayCallContext.Unattributed(Guid.CreateVersion7(occurredAt));
 
         var configurations = await LoadConfigurationsAsync(cancellationToken);
         var activeConfigurations = SelectActive(configurations);
         EnsureAnyActive(configurations, activeConfigurations);
-        var run = await TryProvidersInPriorityOrderAsync(activeConfigurations, prompt, cancellationToken);
+        var board = await healthTracker.GetBoardAsync(cancellationToken);
+        var upConfigurations = SelectUp(activeConfigurations, board);
+        var run = await TryProvidersInPriorityOrderAsync(upConfigurations, prompt, call, cancellationToken);
         var historyEntryId = await RecordHistoryAsync(run.ToHistoryEntry(occurredAt, timeProvider.GetElapsedTime(startedAt)), cancellationToken);
 
         return run.ToResult(historyEntryId) ?? throw new AllGatewaysFailedException(run.Failures);
@@ -56,9 +62,22 @@ public sealed class RoutingEngine(
             throw NoGatewaysConfiguredException.AllDisabled(configurations.Count);
     }
 
+    // Down gateways are skipped; when every active one is down the prompt is refused at once.
+    private static IReadOnlyList<GatewayConfiguration> SelectUp(
+        IReadOnlyList<GatewayConfiguration> activeConfigurations,
+        GatewayHealthBoard board)
+    {
+        var up = activeConfigurations.Where(configuration => !board.IsDown(configuration.Id)).ToList();
+        if (up.Count == 0 && board.EarliestBackAt(activeConfigurations) is { } nextBackAt)
+            throw NoGatewaysConfiguredException.AllDown(activeConfigurations.Count, nextBackAt);
+
+        return up;
+    }
+
     private async Task<RoutingRun> TryProvidersInPriorityOrderAsync(
         IReadOnlyList<GatewayConfiguration> configurations,
         GatewayPrompt prompt,
+        RelayCallContext call,
         CancellationToken cancellationToken)
     {
         var attempts = new List<RoutingAttempt>();
@@ -70,6 +89,7 @@ public sealed class RoutingEngine(
             var config = configurations[index];
             var outcome = await TrySingleProviderAsync(config, order: index + 1, currentPrompt, cancellationToken);
             attempts.Add(outcome.Attempt);
+            await ReportHealthAsync(config, outcome, call, cancellationToken);
 
             if (outcome.Response is not null)
                 return new RoutingRun(outcome.Response, config, attempts, failures);
@@ -106,6 +126,29 @@ public sealed class RoutingEngine(
             return ProviderOutcome.Failed(order, config, ex);
         }
     }
+
+    // Only the gateway's own trouble counts: no provider, a refused request (400/413) and the
+    // caller going away say nothing about the gateway's health.
+    private async Task ReportHealthAsync(
+        GatewayConfiguration config,
+        ProviderOutcome outcome,
+        RelayCallContext call,
+        CancellationToken cancellationToken)
+    {
+        if (cancellationToken.IsCancellationRequested)
+            return;
+
+        if (outcome.Response is not null)
+            await healthTracker.ReportSuccessAsync(config, call, CancellationToken.None);
+        else if (outcome.Failure is { } failure && !IsRequestRejection(failure))
+            await healthTracker.ReportFailureAsync(config, DescribeFailure(failure), StatusOf(failure), call, CancellationToken.None);
+    }
+
+    private static bool IsRequestRejection(Exception failure) =>
+        StatusOf(failure) is { } status && UpstreamFailoverPolicy.RejectsRequest(status);
+
+    private static int? StatusOf(Exception failure) =>
+        failure is GatewayProviderException { StatusCode: { } status } ? (int)status : null;
 
     private IGatewayProvider? ResolveProvider(string providerType) =>
         providers.FirstOrDefault(p => p.CanHandle(providerType));
@@ -180,7 +223,7 @@ public sealed class RoutingEngine(
                 : null;
     }
 
-    private sealed record ProviderOutcome(RoutingAttempt Attempt, GatewayResponse? Response, string? FailoverReason)
+    private sealed record ProviderOutcome(RoutingAttempt Attempt, GatewayResponse? Response, string? FailoverReason, Exception? Failure = null)
     {
         public static ProviderOutcome Served(int order, GatewayConfiguration config, GatewayResponse response) =>
             new(RoutingAttempt.Success(order, config), response, FailoverReason: null);
@@ -191,6 +234,6 @@ public sealed class RoutingEngine(
             new(RoutingAttempt.Failure(order, config, $"no provider for type '{config.ProviderType}'"), Response: null, FailoverReason: null);
 
         public static ProviderOutcome Failed(int order, GatewayConfiguration config, Exception exception) =>
-            new(RoutingAttempt.Failure(order, config, DescribeFailure(exception)), Response: null, $"{config.ProviderType}: {exception.Message}");
+            new(RoutingAttempt.Failure(order, config, DescribeFailure(exception)), Response: null, $"{config.ProviderType}: {exception.Message}", exception);
     }
 }

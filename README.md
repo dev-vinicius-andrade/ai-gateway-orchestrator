@@ -117,6 +117,15 @@ ASP.NET configuration keys map to environment variables with `__` as the section
 | `MessagesRelay__FirstEventTimeoutSeconds` | API | `60` | `/v1/messages` relay: seconds a gateway may take to send response headers and the first event of a streamed reply before the relay fails over. |
 | `MessagesRelay__CompleteReplyTimeoutSeconds` | API | `600` | `/v1/messages` relay: seconds a non-streamed call (`"stream": false`, `count_tokens`) may take for the whole reply before the relay fails over. |
 | `MessagesRelay__StreamIdleTimeoutSeconds` | API | `120` | `/v1/messages` relay: longest silence, in seconds, between two events of a streamed reply (`ping` events count) before the gateway is treated as dead. |
+| `MessagesRelay__RetryDelays` | API | `00:00:02,00:00:05,00:00:15,00:00:30` | `/v1/messages` relay: waits between retry rounds (see [Retry rounds](#retry-rounds)); the last value repeats forever. Comma-separated positive `hh:mm:ss` values. Empty turns the retry loop off (one round, as before). |
+| `MessagesRelay__StreamMaxRetryDuration` | API | `00:00:00` | How long a streamed call keeps retrying before it ends with an `error` event. `00:00:00` means no limit. |
+| `MessagesRelay__NonStreamMaxRetryDuration` | API | `00:05:00` | How long a non-streamed call (`"stream": false`, `count_tokens`) keeps retrying before the relay answers 529. `00:00:00` means no limit. |
+| `Gateways__Health__FailureThreshold` | API | `10` | Consecutive failures that mark a gateway down (see [Gateway health](#gateway-health)). At least 1. |
+| `Gateways__Health__Cooldowns` | API | `00:01:00,00:05:00,00:15:00` | Down period of the 1st, 2nd, 3rd... time a gateway is marked down. The number of values is `maxTrips`: one more trip switches the gateway off. Comma-separated positive `hh:mm:ss` values, at least one. |
+| `Gateways__Health__TripResetAfter` | API | `01:00:00` | A success clears the trip count when the last trip is older than this. |
+| `Gateways__Health__NewSessionAfter502` | API | `3` | Consecutive HTTP 502 answers from one gateway after which the relay opens a new upstream session to it (see [New upstream session after 502s](#new-upstream-session-after-502s)). At least 1. |
+| `Sessions__StorePromptPreview` | API | `true` | Store the first 200 characters of the last user text of each `/v1/messages` call in the session timeline (database only, never logged). `false` stores no prompt text. |
+| `Sessions__RetentionDays` | API | `30` | Days session timeline events are kept; an hourly background job deletes older ones. At least 1. |
 | `ModelCatalog__GatewayTimeout` | API | `00:00:10` | Deadline of each gateway's model listing in `GET /api/models/catalog`. |
 | `ModelCatalog__CacheDuration` | API | `00:10:00` | How long `GET /api/models/catalog` serves its in-memory copy. |
 | `Gateways__EnabledProviderTypes` | API | empty | Comma-separated provider types the server may use, e.g. `anthropic-api-key,api-key` (case-insensitive, spaces ignored). Empty or unset enables every type. Gateways of a type left out stay stored and editable but are inactive (see [Active gateways](#active-gateways)). A name that is not a known provider type stops the API at startup with a message listing the known types. |
@@ -137,9 +146,39 @@ Credentials are write-only: the API never returns their values. Every configurat
 
 ### Active gateways
 
-A gateway is **active** when its own `enabled` switch is on **and** its provider type is enabled by `Gateways__EnabledProviderTypes`. Only active gateways are used by prompt routing (`POST /api/prompts`), the Claude Code relay (`POST /v1/messages` and `count_tokens`) and the status probe; inactive ones never appear in the routing history attempts. Compatibility checks run on any gateway, so a gateway can be checked before it is turned on. Every configuration response carries both flags: `enabled` (the gateway's switch) and `providerTypeEnabled` (the server configuration).
+A gateway is **active** when its own `enabled` switch is on **and** its provider type is enabled by `Gateways__EnabledProviderTypes`. Only active gateways are used by prompt routing (`POST /api/prompts`), the Claude Code relay (`POST /v1/messages` and `count_tokens`) and the status probe; inactive ones never appear in the routing history attempts. An active gateway that is currently marked down (see [Gateway health](#gateway-health)) is skipped the same way until its down period ends. Compatibility checks run on any gateway, so a gateway can be checked before it is turned on. Every configuration response carries both flags: `enabled` (the gateway's switch) and `providerTypeEnabled` (the server configuration).
 
 While a provider type is disabled by the server configuration, its gateways cannot be switched on: create, update and `PATCH .../enabled` return 400 for `enabled: true` on a gateway that is off. New gateways (and Claude Code copies) of that type start switched off. Switching off is always allowed, and a gateway that was already on keeps its stored switch (it is still inactive).
+
+### Gateway health
+
+The API keeps a health record per gateway (table `GatewayHealth`, created on the first report, deleted with the gateway) and acts as a circuit breaker:
+
+- **Failure**: anything that makes the relay or prompt routing move on to the next gateway: a network error, a timeout, HTTP 401, 403, 404, 408, 409, 429, 5xx or 529, a stream that dies mid-reply. HTTP 400 and 413 (the request's own fault), a client that disconnects and a gateway skipped because it is inactive or down do not count.
+- **Marked down**: after `Gateways__Health__FailureThreshold` (10) consecutive failures the gateway is marked down (a "trip") for the cooldown of that trip (`Gateways__Health__Cooldowns`: 1, 5, then 15 minutes). While down it is skipped by the relay, prompt routing and the status probe (`status: "down"`, `detail` `marked down until 14:05:00 UTC (trip 2 of 3): <last failure reason>`). When the period ends the gateway is on trial: its next call decides, a success brings it back up, a single failure marks it down again with the next cooldown.
+- **Switched off (parked)**: one trip more than there are cooldowns (the 4th by default) switches the gateway off (`enabled: false`) and clears its health; it stays off until you turn it on again.
+- A success clears the failure streak, and also the trip count when the last trip is older than `Gateways__Health__TripResetAfter` (1 hour).
+- Switching a gateway on (update or `PATCH .../enabled` with `enabled: true` on a gateway that was off) clears its health record, and so does `POST /api/gateway-configurations/{id}/health/reset` (brings a down gateway back at once).
+- Several requests can report on the same gateway at the same moment; each report is applied one at a time per gateway, so no failure is lost. The lock lives in the API process: run a single API instance.
+
+Every configuration response carries the gateway's `health`:
+
+```json
+"health": {
+  "state": "down",
+  "downUntil": "2026-12-10T14:05:00+00:00",
+  "consecutiveFailures": 0,
+  "tripCount": 2,
+  "maxTrips": 3,
+  "lastFailureAt": "2026-12-10T14:00:00+00:00",
+  "lastFailureReason": "HTTP 529",
+  "lastSuccessAt": "2026-12-10T13:41:12+00:00"
+}
+```
+
+- `state`: `up`, `down` (until `downUntil`) or `trial` (a down period ended and no call has succeeded since).
+- `tripCount`: how many times in a row the gateway has been marked down; `maxTrips`: the number of cooldowns (`Gateways__Health__Cooldowns`, 3 by default), so the UI can show "trip 2/3". The trip after `maxTrips` switches the gateway off.
+- `lastFailureReason` is at most 300 characters and never contains a credential. Timestamps are `null` until the event happened.
 
 ## Authentication
 
@@ -181,7 +220,8 @@ Forgot the admin password: start the API once with `Auth__ResetAdmin=true`. It d
 | `PUT /api/gateway-configurations/{id}` | Update a configuration. Credentials change per key (`credentials` sets non-blank values, `removeCredentialKeys` deletes keys first), see [Provider types and credentials](#provider-types-and-credentials). |
 | `DELETE /api/gateway-configurations/{id}` | Delete a configuration. |
 | `PATCH /api/gateway-configurations/{id}/enabled` | Turns one gateway on or off without touching its other settings. Body `{ "enabled": false }`. 200 with the updated configuration; 400 when `enabled` is missing or not a boolean; 404 when the gateway does not exist. |
-| `GET /api/gateway-configurations/{id}/status` | Probes the gateway with its own credentials: `reachable`, `unreachable` or `unknown`, plus a short `detail` on failure. An inactive gateway is not probed: `disabled`, with `detail` `turned off for this gateway` or `provider type <type> is disabled in the server configuration` (the provider type reason wins when both apply). |
+| `GET /api/gateway-configurations/{id}/status` | Probes the gateway with its own credentials: `reachable`, `unreachable` or `unknown`, plus a short `detail` on failure. An inactive gateway is not probed: `disabled`, with `detail` `turned off for this gateway` or `provider type <type> is disabled in the server configuration` (the provider type reason wins when both apply). A gateway that is marked down is not probed either: `down`, with `detail` `marked down until HH:mm:ss UTC (trip k of n): <last failure reason>` and `checkedAt: null`. |
+| `POST /api/gateway-configurations/{id}/health/reset` | Clears the gateway's health record, so a down gateway is used again at once. 204; 404 when the gateway does not exist. See [Gateway health](#gateway-health). |
 | `GET /api/gateway-configurations/{id}/models` | Models available with that gateway's stored credentials. |
 | `POST /api/gateway-configurations/{id}/compatibility` | Runs three protocol checks with the gateway's stored credentials and model, one after another, each with its own deadline (`GatewayCompatibility__CheckTimeout`, 30 s): `openai-chat` (`{baseUrl}/v1/chat/completions`, `api-key` gateways only, `skipped` for Anthropic types), `anthropic-messages` (`/v1/messages`, not streamed) and `anthropic-stream` (`/v1/messages` streamed, as Claude Code uses it). Each check reports `outcome` (`passed`, `failed`, `skipped`), `httpStatus`, `durationMs` and a short `detail` that never contains a credential. `claudeCode.verdict` is `ready` (an Anthropic gateway whose stream works), `convertible` (an `api-key` gateway whose service streams in the Anthropic format: create a Claude Code copy) or `unsupported`, with a `message` for the user. 404 when the gateway does not exist. |
 | `POST /api/gateway-configurations/{id}/claude-code-copy` | Creates an `anthropic-api-key` copy of an `api-key` gateway, named `{name} (Claude Code)`, with the same model, effort, ultra mode, `baseUrl` and `apiKey` (copied server-side), placed last in priority. 201 with the new configuration and a `Location` header; 400 for any other source type; 404 when the gateway does not exist. |
@@ -193,6 +233,9 @@ Forgot the admin password: start the API once with `Auth__ResetAdmin=true`. It d
 | `GET /api/routing-history?limit=50` | Recent routed prompts, newest first, with every gateway attempt (limit 1-200; omitted or empty means 50). Prompt and response text are not stored. |
 | `POST /v1/messages` | Anthropic-compatible Messages API relay (streamed or not), see [Use with Claude Code](#use-with-claude-code). |
 | `POST /v1/messages/count_tokens` | Anthropic-compatible token counting, relayed with failover. |
+| `GET /api/sessions?limit=50` | Claude Code sessions seen by the relay, newest activity first (limit 1-200). See [Session timeline](#session-timeline). |
+| `GET /api/sessions/{sessionKey}/events?after=&limit=500` | One session's events, oldest first (limit 1-1000). `after` (ISO 8601 timestamp) returns only newer events, for polling. |
+| `GET /api/events/recent?after=&limit=200` | The latest events across every session, newest first (limit 1-500), each with its `sessionKey`. |
 | `GET /healthz` | Liveness check (anonymous). |
 
 In the Development environment the API serves its OpenAPI document at `/openapi/v1.json`.
@@ -253,8 +296,9 @@ How a call is relayed:
 - Claude Code sends the whole conversation (tool calls and results included) on every turn. The gateway forwards the request body unchanged to the active Anthropic gateways (`anthropic-subscription` and `anthropic-api-key`, mixed freely; see [Active gateways](#active-gateways)) in priority order, except that `model` becomes the gateway's configured model and, when the request sets no `output_config.effort`, the gateway's effort level is added. Each gateway authenticates with its own credential (subscription OAuth token or Anthropic API key); the client's key is never forwarded. `anthropic-version` and `anthropic-beta` are passed through (the OAuth beta is added for subscription gateways and removed for API-key gateways).
 - **Failover before the reply starts**: on a network error, a timeout (`MessagesRelay__FirstEventTimeoutSeconds` for streamed calls, `MessagesRelay__CompleteReplyTimeoutSeconds` for non-streamed ones) or HTTP 401, 403, 404, 408, 409, 429, 5xx or 529, the same request goes to the next gateway. HTTP 400 and 413 describe the request itself and are returned to the client unchanged.
 - **Mid-stream takeover**: if a gateway dies while streaming (connection lost, an upstream `error` event, no event for `MessagesRelay__StreamIdleTimeoutSeconds`), the client's stream stays open and the next gateway continues the same reply. It receives the conversation plus the content already delivered and an instruction to continue where it stopped; the client sees one message with one `message_start` and one `message_stop`, and text interrupted mid-sentence continues in the same block. If the gateway had already sent its final `message_delta` (only `message_stop` was missing), the reply is complete and is ended right there with that gateway's stop reason. If a tool call had already been delivered, the message is ended right there with `stop_reason: "tool_use"` (Claude Code runs the tool and sends the next turn normally).
-- Errors produced by the gateway itself use Anthropic's error shape: 503 `api_error` when no active Anthropic gateway exists (the message says how many Anthropic gateways are disabled, if any), 529 `overloaded_error` (naming each gateway and why it failed) when every gateway failed. If every gateway fails after the stream started, the stream ends with an `error` event.
-- Every `/v1/messages` call gets a routing history entry (no prompt or response content). `count_tokens` calls are not recorded.
+- **Retry rounds**: when every gateway failed, the relay waits and tries them all again (see [Retry rounds](#retry-rounds)) instead of giving up.
+- Errors produced by the gateway itself use Anthropic's error shape: 503 `api_error` when no active Anthropic gateway exists (the message says how many Anthropic gateways are disabled, if any), 529 `overloaded_error` (naming each gateway and why it failed) when the retry rounds run out. If every gateway fails after the stream started, the stream ends with an `error` event.
+- Every `/v1/messages` call gets a routing history entry (no prompt or response content; its `id` is also the call's `requestId` in the session timeline). `count_tokens` calls are recorded in neither; only their effect on gateway health is kept.
 
 Limits:
 
@@ -263,8 +307,45 @@ Limits:
 - Anthropic accepts a subscription OAuth token only on Claude Code's own requests; the relay forwards those untouched, so they work, but the compatibility checks and the Playground send their own requests and get a bare HTTP 429 `rate_limit_error` (no `anthropic-ratelimit-unified-*` headers, which a real usage limit carries). The checks report that case as verdict `claude-code-only`, with the last time the gateway served a request from the routing history.
 - Request bodies up to 32 MB are accepted (Anthropic's own limit).
 - The gateway's configured model replaces the model Claude Code asks for.
+- While the relay waits between retry rounds a streamed call receives only `ping` events; Claude Code shows no progress until a gateway answers.
 - Text streams live, but thinking blocks and tool calls are delivered whole once each one is complete (so an interruption never leaves half a tool call or a thinking block without its signature). Claude Code therefore shows them in one piece instead of token by token.
 - A continuation is a new request to another model: the wording after the interruption point can differ from what the first gateway would have written.
+
+### Retry rounds
+
+A round tries every active gateway that is not marked down, in priority order, with the failover and mid-stream takeover above. A round that succeeds ends the call. After a round in which every gateway failed the relay waits `MessagesRelay__RetryDelays` (2 s, 5 s, 15 s, 30 s, then 30 s forever) and starts another round. When every active gateway is marked down it waits until the first one comes back (at most the next retry delay) and checks again. A gateway that was switched off is never retried. A client that disconnects stops the loop at once.
+
+- **Streamed calls** (`"stream": true`, what Claude Code sends) keep retrying without limit by default (`MessagesRelay__StreamMaxRetryDuration`). The first round answers exactly as without retries, so a first-round 400 or 413 still comes back as that HTTP status. Once the first round has failed without anything sent to the client, the relay answers HTTP 200 `text/event-stream` and sends a `ping` event (`{"type":"ping"}`) right away and every 10 seconds while it waits, so the client keeps the connection open. The reply then streams normally from whichever gateway answers. When the maximum duration is reached the stream ends with an `error` event `{"type":"error","error":{"type":"overloaded_error","message":"Gave up after retrying for 00:30:00. All Anthropic gateways failed: ..."}}`; a 400 or 413 in a later round ends it with an `error` event carrying the gateway's own error. If a reply had already started, the takeover rules above apply across rounds.
+- **Non-streamed calls** (`"stream": false`, `count_tokens`) retry for at most `MessagesRelay__NonStreamMaxRetryDuration` (5 minutes), then answer 529 `overloaded_error` as when every gateway failed.
+- `POST /api/prompts` (the Playground) does not loop: it makes one pass over the gateways that are not down and reports each outcome to the gateway health. When every active gateway is down it answers 503 with the time the first one comes back.
+
+### New upstream session after 502s
+
+After `Gateways__Health__NewSessionAfter502` (3) HTTP 502 answers in a row from one gateway, the relay starts a new upstream session with it: the next requests to that gateway go over new connections (a new connection pool per session generation). For `anthropic-api-key` gateways the relay also replaces the session id inside the request's `metadata.user_id` (Claude Code sends `..._session_<uuid>`) with a new UUID that is the same for every request of that Claude Code session, gateway and generation, so the upstream service sees a new session. `anthropic-subscription` requests are never changed. Until the first new session (generation 0) the body is forwarded untouched. The body is never logged.
+
+### Session timeline
+
+The relay records what happens to each Claude Code call in the `RelayEvents` table, grouped by session. The session key is the `x-claude-code-session-id` request header, else the UUID after `session_` in the body's `metadata.user_id`, else `unknown` (prompt routing's own health events are filed under `unknown` too). Each relay call has its own `requestId`.
+
+Event kinds:
+
+| `kind` | When |
+| --- | --- |
+| `request-started` | A `/v1/messages` call arrived (with `model` and `promptPreview`). |
+| `attempt-failed` | One gateway failed (`detail` is the reason). |
+| `gateway-switched` | The relay moved to the next gateway before the reply started (`detail` `from -> to`). |
+| `takeover` | A gateway died mid-reply and the next one continues it (`detail` says after how many content blocks). |
+| `retry-wait` | A round failed and the relay waits before the next one. |
+| `request-completed` | The reply finished (`gatewayName`, `inputTokens`, `outputTokens`, stop reason and duration in `detail`). |
+| `request-failed` | The call ended without a reply (`detail` is the reason, also when the client disconnected). |
+| `gateway-down` | A gateway was marked down. |
+| `gateway-up` | First success of a gateway after it was marked down. |
+| `gateway-parked` | A gateway was switched off: it failed again after being marked down `maxTrips` times. |
+| `new-session` | The relay opened a new upstream session to a gateway after repeated 502s. |
+
+Each event (`RelayEventResponse`) has `id`, `sessionKey`, `requestId`, `occurredAt`, `kind`, `gatewayId`, `gatewayName`, `detail` (at most 500 characters, never a credential), `model`, `inputTokens`, `outputTokens` and `promptPreview` (fields that do not apply are `null`). `sessionKey` lets a feed of recent events link to the session. A session (`GET /api/sessions`) has `sessionKey`, `firstSeenAt`, `lastActivityAt`, `requests`, `failedRequests`, `switches`, `takeovers`, `lastGatewayName` and `lastPromptPreview`.
+
+`promptPreview` is the first 200 characters of the last user text of the request (Claude Code's `<system-reminder>` blocks skipped, whitespace collapsed). It is stored in the database only, never logged; set `Sessions__StorePromptPreview=false` to store none. Events are written in the background through a bounded in-memory queue, so recording never slows a call down; if the queue is full the oldest events are dropped with a warning in the log. Events older than `Sessions__RetentionDays` (30) are deleted every hour.
 
 ## Security notes
 

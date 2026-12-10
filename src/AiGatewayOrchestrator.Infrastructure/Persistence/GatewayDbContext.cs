@@ -1,4 +1,5 @@
 using AiGatewayOrchestrator.Domain.Entities;
+using AiGatewayOrchestrator.Domain.Records;
 using AiGatewayOrchestrator.Domain.ValueObjects;
 using Microsoft.EntityFrameworkCore;
 
@@ -14,12 +15,52 @@ public sealed class GatewayDbContext(DbContextOptions<GatewayDbContext> options)
 
     internal DbSet<ApiKeyEntity> ApiKeys => Set<ApiKeyEntity>();
 
+    internal DbSet<GatewayHealthEntity> GatewayHealth => Set<GatewayHealthEntity>();
+
+    internal DbSet<RelayEventEntity> RelayEvents => Set<RelayEventEntity>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         ConfigureGatewayConfigurations(modelBuilder);
         ConfigureRoutingHistoryEntries(modelBuilder);
         ConfigureAdminUsers(modelBuilder);
         ConfigureApiKeys(modelBuilder);
+        ConfigureGatewayHealth(modelBuilder);
+        ConfigureRelayEvents(modelBuilder);
+    }
+
+    private static void ConfigureGatewayHealth(ModelBuilder modelBuilder)
+    {
+        var entity = modelBuilder.Entity<GatewayHealthEntity>();
+
+        entity.ToTable("GatewayHealth");
+        entity.HasKey(e => e.GatewayId);
+        entity.Property(e => e.GatewayId).ValueGeneratedNever();
+        entity.Property(e => e.LastFailureReason).HasMaxLength(Domain.Entities.GatewayHealth.MaxFailureReasonLength);
+        entity.Property(e => e.SessionGeneration).HasDefaultValue(0);
+
+        entity.HasOne<GatewayConfigurationEntity>()
+            .WithOne()
+            .HasForeignKey<GatewayHealthEntity>(e => e.GatewayId)
+            .OnDelete(DeleteBehavior.Cascade);
+    }
+
+    private static void ConfigureRelayEvents(ModelBuilder modelBuilder)
+    {
+        var entity = modelBuilder.Entity<RelayEventEntity>();
+
+        entity.ToTable("RelayEvents");
+        entity.HasKey(e => e.Id);
+        entity.Property(e => e.Id).ValueGeneratedNever();
+        entity.Property(e => e.SessionKey).HasMaxLength(RelayEvent.MaxSessionKeyLength).IsRequired();
+        entity.Property(e => e.Kind).HasMaxLength(RelayEvent.MaxKindLength).IsRequired();
+        entity.Property(e => e.GatewayName).HasMaxLength(GatewayConfiguration.MaxNameLength);
+        entity.Property(e => e.Detail).HasMaxLength(RelayEvent.MaxDetailLength);
+        entity.Property(e => e.Model).HasMaxLength(RelayEvent.MaxModelLength);
+        entity.Property(e => e.PromptPreview).HasMaxLength(RelayEvent.MaxPromptPreviewLength);
+
+        entity.HasIndex(e => new { e.SessionKey, e.OccurredAt });
+        entity.HasIndex(e => e.OccurredAt);
     }
 
     private static void ConfigureAdminUsers(ModelBuilder modelBuilder)

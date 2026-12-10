@@ -14,4 +14,12 @@ public sealed record UpstreamMessagesRequest(
     AnthropicMessagesEndpoint Endpoint,
     JsonObject Body,
     AnthropicClientHeaders Headers,
-    bool Stream);
+    bool Stream)
+{
+    /// <summary>
+    /// The gateway's upstream session generation (0 until repeated HTTP 502 answers started a new
+    /// session). The adapter sends each generation over its own connections, so a new generation
+    /// never reuses a connection of an older one.
+    /// </summary>
+    public int SessionGeneration { get; init; }
+}

@@ -32,8 +32,87 @@ export interface GatewayConfiguration {
    * Older backends omit it; the client normalizes that to null.
    */
   baseUrl: string | null;
+  /**
+   * The relay's circuit breaker view of this gateway. Older backends omit it;
+   * missing or null means nothing is known and the gateway shows as healthy.
+   */
+  health?: GatewayHealth | null;
   createdAt: string;
   updatedAt: string;
+}
+
+/**
+ * "down": skipped until `downUntil`. "trial": a down period ended and no
+ * success came since, so the next failure marks it down again.
+ */
+export type GatewayHealthState = "up" | "down" | "trial";
+
+export interface GatewayHealth {
+  state: GatewayHealthState;
+  /** ISO 8601 UTC; null unless down. */
+  downUntil: string | null;
+  consecutiveFailures: number;
+  /** Down periods so far; the 4th switches the gateway off. */
+  tripCount: number;
+  /** Down periods before the gateway is switched off (server's cooldown count); older servers omit it. */
+  maxTrips?: number;
+  lastFailureAt: string | null;
+  /** Short, credential-free. */
+  lastFailureReason: string | null;
+  lastSuccessAt: string | null;
+}
+
+/** Kinds the relay records; other strings are shown as-is. */
+export type RelayEventKind =
+  | "request-started"
+  | "attempt-failed"
+  | "gateway-switched"
+  | "takeover"
+  | "retry-wait"
+  | "request-completed"
+  | "request-failed"
+  | "gateway-down"
+  | "gateway-up"
+  | "gateway-parked"
+  | "new-session";
+
+/** GET /api/sessions/{sessionKey}/events and /api/events/recent item. */
+export interface RelayEvent {
+  id: string;
+  /** One per relay call; null when the event belongs to no request. */
+  requestId: string | null;
+  /** Present on /api/events/recent items; may be absent on per-session lists. */
+  sessionKey?: string;
+  /** ISO 8601 UTC. */
+  occurredAt: string;
+  /** Usually a RelayEventKind. */
+  kind: string;
+  gatewayId: string | null;
+  gatewayName: string | null;
+  detail: string | null;
+  model: string | null;
+  inputTokens: number | null;
+  outputTokens: number | null;
+  promptPreview: string | null;
+}
+
+/** GET /api/sessions item (newest activity first). */
+export interface SessionSummary {
+  sessionKey: string;
+  firstSeenAt: string;
+  lastActivityAt: string;
+  requests: number;
+  failedRequests: number;
+  switches: number;
+  takeovers: number;
+  lastGatewayName: string | null;
+  lastPromptPreview: string | null;
+}
+
+export interface EventsQuery {
+  /** ISO 8601; only events after this instant. */
+  after?: string;
+  limit?: number;
 }
 
 /** One credential a provider type reads, as the server declares it. */
@@ -95,8 +174,11 @@ export interface ModelCatalogRequest {
 
 export type Credentials = Record<string, string>;
 
-/** "disabled": the gateway or its provider type is off; no probe was sent. */
-export type RoutingStatus = "reachable" | "unreachable" | "unknown" | "disabled";
+/**
+ * "disabled": the gateway or its provider type is off; no probe was sent.
+ * "down": the relay marked it down after repeated failures; no probe was sent.
+ */
+export type RoutingStatus = "reachable" | "unreachable" | "unknown" | "disabled" | "down";
 
 export interface GatewayRoutingStatus {
   gatewayId: string;

@@ -16,9 +16,14 @@ namespace AiGatewayOrchestrator.Infrastructure.Providers;
 /// is the client's, with <c>model</c> replaced by the gateway's model and, for
 /// <c>/v1/messages</c>, <c>output_config.effort</c> defaulted to the gateway's effort when the
 /// client set none. The HttpClient has no timeout (registered with an infinite one): the
-/// relay enforces first-event and idle timeouts through the cancellation token.
+/// relay enforces first-event and idle timeouts through the cancellation token. A request of a
+/// later upstream session generation goes over that generation's own connections
+/// (<see cref="UpstreamSessionClients"/>).
 /// </summary>
-internal sealed class AnthropicMessagesUpstream(HttpClient http, IOptions<AnthropicGatewayOptions> options) : IAnthropicMessagesUpstream
+internal sealed class AnthropicMessagesUpstream(
+    HttpClient http,
+    IOptions<AnthropicGatewayOptions> options,
+    UpstreamSessionClients? sessionClients = null) : IAnthropicMessagesUpstream
 {
     private const string GatewayName = "Anthropic gateway";
     private const string DefaultAnthropicVersion = "2023-06-01";
@@ -28,7 +33,8 @@ internal sealed class AnthropicMessagesUpstream(HttpClient http, IOptions<Anthro
     public async Task<UpstreamReply> SendAsync(UpstreamMessagesRequest request, CancellationToken cancellationToken = default)
     {
         using var httpRequest = BuildRequest(request);
-        var response = await SendRequestAsync(httpRequest, cancellationToken);
+        var client = sessionClients?.For(request.Gateway.Id, request.SessionGeneration) ?? http;
+        var response = await SendRequestAsync(client, httpRequest, cancellationToken);
 
         if (request.Stream && response.IsSuccessStatusCode)
             return UpstreamReply.Streaming(AnthropicSseReader.ReadAsync(response.Content, CancellationToken.None), response);
@@ -83,11 +89,11 @@ internal sealed class AnthropicMessagesUpstream(HttpClient http, IOptions<Anthro
             outputConfig["effort"] = effort;
     }
 
-    private async Task<HttpResponseMessage> SendRequestAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+    private static async Task<HttpResponseMessage> SendRequestAsync(HttpClient client, HttpRequestMessage request, CancellationToken cancellationToken)
     {
         try
         {
-            return await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
+            return await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
         }
         catch (TaskCanceledException ex) when (!cancellationToken.IsCancellationRequested)
         {

@@ -8,6 +8,7 @@ import type {
   CredentialField,
   Credentials,
   GatewayConfiguration,
+  GatewayHealth,
   ModelCatalog,
   ModelInfo,
   PromptResponse,
@@ -102,6 +103,52 @@ export interface StubOptions {
   modelCatalog?: ModelCatalog | Record<string, unknown> | ((call: CatalogCall) => Response | Promise<Response>);
   /** Server-side session and key state. Default: setup done, signed in as admin. */
   auth?: AuthStubOptions;
+  /** Health per gateway id on gateway responses. Ids without an entry are up. */
+  gatewayHealth?: Record<string, GatewayHealth>;
+  /** Error status of POST .../health/reset, answered with healthResetProblem. */
+  healthResetStatus?: number;
+  healthResetProblem?: unknown;
+  /** 200 body of GET /api/sessions, or a per-call answer. Default: []. */
+  sessions?: unknown[] | (() => Response | Promise<Response>);
+  /**
+   * Answers GET /api/sessions/{key}/events. A record maps session keys to
+   * every event (oldest first; `after` filters by occurredAt); a function
+   * decides per call. Default: [] for any key.
+   */
+  sessionEvents?:
+    | Record<string, unknown[]>
+    | ((call: EventsCall) => Response | Promise<Response>);
+  /** Answers GET /api/events/recent: a list (sent as-is) or a per-call answer. Default: []. */
+  recentEvents?: unknown[] | ((call: EventsCall) => Response | Promise<Response>);
+}
+
+export interface EventsCall {
+  /** Decoded session key; undefined for /api/events/recent. */
+  sessionKey?: string;
+  after: string | null;
+  limit: number | null;
+}
+
+/** Health of a gateway nothing has gone wrong with. */
+export const HEALTH_UP: GatewayHealth = {
+  state: "up",
+  downUntil: null,
+  consecutiveFailures: 0,
+  tripCount: 0,
+  lastFailureAt: null,
+  lastFailureReason: null,
+  lastSuccessAt: null,
+};
+
+function eventsCall(url: string, sessionKey?: string): EventsCall {
+  const params = new URL(url, "http://localhost").searchParams;
+  const limit = params.get("limit");
+  return { sessionKey, after: params.get("after"), limit: limit === null ? null : Number(limit) };
+}
+
+function eventsAfter(events: unknown[], after: string | null): unknown[] {
+  if (after === null) return events;
+  return events.filter((event) => String((event as { occurredAt?: unknown }).occurredAt) > after);
 }
 
 export interface AuthStubOptions {
@@ -249,7 +296,12 @@ export function installFetchStub(options: StubOptions = {}) {
     (options.initialConfigs ?? []).map((config) => [config.id, withEnableFlags(config)]),
   );
   const typesOff = disabledProviderTypes(options.providerTypes);
+  const health = new Map<string, GatewayHealth>(Object.entries(options.gatewayHealth ?? {}));
   let nextId = 1;
+
+  function withHealth(config: GatewayConfiguration): GatewayConfiguration {
+    return { ...config, health: health.get(config.id) ?? HEALTH_UP };
+  }
 
   let hangNext = false;
 
@@ -360,7 +412,7 @@ export function installFetchStub(options: StubOptions = {}) {
     if (authAnswer !== undefined) return authAnswer;
 
     if (url === "/api/gateway-configurations") {
-      if (method === "GET") return jsonResponse(200, [...store.values()]);
+      if (method === "GET") return jsonResponse(200, [...store.values()].map(withHealth));
       if (method === "POST") {
         if (options.rejectPost) throw new TypeError("Failed to fetch");
         if (options.postStatus !== undefined && options.postStatus >= 400) {
@@ -398,6 +450,39 @@ export function installFetchStub(options: StubOptions = {}) {
             credentials: CREDENTIAL_SCHEMA[providerType],
           })),
       );
+    }
+
+    const healthResetMatch = url.match(/^\/api\/gateway-configurations\/([^/]+)\/health\/reset$/);
+    if (healthResetMatch && method === "POST") {
+      const id = decodeURIComponent(healthResetMatch[1]);
+      if (options.healthResetStatus !== undefined) {
+        return jsonResponse(options.healthResetStatus, options.healthResetProblem ?? {});
+      }
+      if (!store.has(id)) {
+        return jsonResponse(404, { status: 404, title: "Not Found", detail: `Gateway ${id} not found` });
+      }
+      health.delete(id);
+      return new Response(null, { status: 204 });
+    }
+
+    if ((url === "/api/sessions" || url.startsWith("/api/sessions?")) && method === "GET") {
+      const answer = options.sessions;
+      if (typeof answer === "function") return answer();
+      return jsonResponse(200, answer ?? []);
+    }
+
+    const sessionEventsMatch = url.match(/^\/api\/sessions\/([^/?]+)\/events(\?.*)?$/);
+    if (sessionEventsMatch && method === "GET") {
+      const call = eventsCall(url, decodeURIComponent(sessionEventsMatch[1]));
+      const answer = options.sessionEvents;
+      if (typeof answer === "function") return answer(call);
+      return jsonResponse(200, eventsAfter(answer?.[call.sessionKey ?? ""] ?? [], call.after));
+    }
+
+    if ((url === "/api/events/recent" || url.startsWith("/api/events/recent?")) && method === "GET") {
+      const answer = options.recentEvents;
+      if (typeof answer === "function") return answer(eventsCall(url));
+      return jsonResponse(200, answer ?? []);
     }
 
     const enabledMatch = url.match(/^\/api\/gateway-configurations\/([^/]+)\/enabled$/);
@@ -488,7 +573,7 @@ export function installFetchStub(options: StubOptions = {}) {
       const id = decodeURIComponent(configMatch[1]);
       if (method === "GET") {
         return store.has(id)
-          ? jsonResponse(200, store.get(id))
+          ? jsonResponse(200, withHealth(store.get(id)!))
           : jsonResponse(404, {
               status: 404,
               title: "Not Found",
@@ -609,6 +694,8 @@ export function installFetchStub(options: StubOptions = {}) {
     },
     log,
     store,
+    /** Health per gateway id; absent ids are up. */
+    health,
     apiKeys,
     /** Server-side auth state; tests may flip it (e.g. expire the session). */
     auth,

@@ -135,3 +135,66 @@
     grid-template-columns: 1fr;
   }
 }
+
+/* Circuit breaker state inside a gateway card. */
+.dashboard-health {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  background: var(--surface-raised);
+}
+
+.dashboard-health--down {
+  border-color: var(--status-error);
+}
+
+.dashboard-health--trial {
+  border-color: var(--status-warn);
+}
+
+.dashboard-health__summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.dashboard-health__headline {
+  margin: 0;
+  font-size: 13px;
+  color: var(--text-primary);
+}
+
+.dashboard-health__reason {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.dashboard-health__label {
+  font-family: var(--font-ui);
+  color: var(--text-muted);
+}
+
+.dashboard-health__action {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.dashboard-health__action .button:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+.dashboard-health__error {
+  margin: 0;
+  font-size: 12px;
+  color: var(--status-error);
+}

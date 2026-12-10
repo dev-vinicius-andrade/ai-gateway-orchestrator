@@ -3,6 +3,7 @@ using AiGatewayOrchestrator.Application.Configuration;
 using AiGatewayOrchestrator.Application.Interfaces;
 using AiGatewayOrchestrator.Application.Models;
 using AiGatewayOrchestrator.Application.Services;
+using AiGatewayOrchestrator.Application.Tests.Services.Health;
 using AiGatewayOrchestrator.Domain.Entities;
 using AiGatewayOrchestrator.Domain.Interfaces;
 using AiGatewayOrchestrator.Domain.Records;
@@ -26,7 +27,10 @@ public sealed class AnthropicMessagesRelayTests
     private readonly ScriptedUpstream _upstream = new();
     private readonly RecordingSink _sink = new();
     private readonly List<RoutingHistoryEntry> _recorded = [];
-    private readonly MessagesRelayOptions _options = new() { FirstEventTimeoutSeconds = 5, StreamIdleTimeoutSeconds = 5 };
+    // No retry rounds: these tests cover one pass over the gateways (the retry loop has its own tests).
+    private readonly MessagesRelayOptions _options = new() { FirstEventTimeoutSeconds = 5, StreamIdleTimeoutSeconds = 5, RetryDelays = "" };
+    private readonly InMemoryGatewayHealthRepository _health = new();
+    private readonly RecordingEventRecorder _events = new();
 
     private readonly GatewayConfiguration _primary = CreateGateway("Primary", 1, "claude-opus-5-5");
     private readonly GatewayConfiguration _backup = CreateGateway("Backup", 2, "claude-sonnet-5-5");
@@ -42,7 +46,17 @@ public sealed class AnthropicMessagesRelayTests
     private string? _enabledProviderTypes;
 
     private AnthropicMessagesRelay CreateSut() =>
-        new(_repository, TestProviderTypePolicies.Create(_enabledProviderTypes), _upstream, _historyStore, Options.Create(_options), TimeProvider.System, NullLogger<AnthropicMessagesRelay>.Instance);
+        new(
+            _repository,
+            TestProviderTypePolicies.Create(_enabledProviderTypes),
+            _upstream,
+            _historyStore,
+            TestHealthTrackers.Create(_health, _repository, _events, TimeProvider.System),
+            _events,
+            Options.Create(_options),
+            Options.Create(new SessionsOptions()),
+            TimeProvider.System,
+            NullLogger<AnthropicMessagesRelay>.Instance);
 
     private static GatewayConfiguration CreateGateway(string name, int priority, string modelId, string providerType = AnthropicProviderTypes.Subscription) =>
         GatewayConfiguration.Create(

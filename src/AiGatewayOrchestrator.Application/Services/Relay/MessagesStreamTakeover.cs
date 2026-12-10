@@ -25,6 +25,7 @@ internal sealed class MessagesStreamTakeover
     private ClientContentBlock? _openText;
     private bool _awaitingFirstBlock;
     private ServerSentEvent? _heldMessageDelta;
+    private string? _heldStopReason;
 
     /// <summary>True once <c>message_start</c> went to the client (the response is committed).</summary>
     public bool Committed { get; private set; }
@@ -34,6 +35,12 @@ internal sealed class MessagesStreamTakeover
 
     /// <summary>Sum of <c>usage.output_tokens</c> over every <c>message_delta</c> seen.</summary>
     public int OutputTokens { get; private set; }
+
+    /// <summary>Sum of <c>message.usage.input_tokens</c> over every gateway's <c>message_start</c> (forwarded or not).</summary>
+    public int InputTokens { get; private set; }
+
+    /// <summary>The stop reason the client received; null until the message is completed.</summary>
+    public string? StopReason { get; private set; }
 
     /// <summary>How many content blocks the client has received (started), across gateways.</summary>
     public int DeliveredBlockCount => _delivered.Count;
@@ -59,6 +66,7 @@ internal sealed class MessagesStreamTakeover
         _attemptBlocks = [];
         _awaitingFirstBlock = true;
         _heldMessageDelta = null;
+        _heldStopReason = null;
     }
 
     /// <summary>
@@ -72,7 +80,7 @@ internal sealed class MessagesStreamTakeover
 
         return ResolveType(upstreamEvent, data) switch
         {
-            "message_start" => OnMessageStart(upstreamEvent),
+            "message_start" => OnMessageStart(upstreamEvent, data),
             "content_block_start" => OnBlockStart(data),
             "content_block_delta" => OnBlockDelta(data),
             "content_block_stop" => OnBlockStop(data),
@@ -92,6 +100,7 @@ internal sealed class MessagesStreamTakeover
     {
         var closing = CloseOpenText();
         Completed = true;
+        StopReason = "tool_use";
 
         var messageDelta = new JsonObject
         {
@@ -114,6 +123,7 @@ internal sealed class MessagesStreamTakeover
             ?? throw new InvalidOperationException("No message_delta was received from the current gateway.");
         var closing = CloseOpenText();
         Completed = true;
+        StopReason = _heldStopReason;
 
         return [.. closing, messageDelta, RelayJson.ToEvent("message_stop", new JsonObject { ["type"] = "message_stop" })];
     }
@@ -125,8 +135,10 @@ internal sealed class MessagesStreamTakeover
     private static string ResolveType(ServerSentEvent upstreamEvent, JsonObject data) =>
         upstreamEvent.Event is "message" or "" ? RelayJson.GetString(data, "type") ?? "" : upstreamEvent.Event;
 
-    private IReadOnlyList<ServerSentEvent> OnMessageStart(ServerSentEvent upstreamEvent)
+    private IReadOnlyList<ServerSentEvent> OnMessageStart(ServerSentEvent upstreamEvent, JsonObject data)
     {
+        var usage = (data["message"] as JsonObject)?["usage"] as JsonObject;
+        InputTokens += RelayJson.GetInt(usage, "input_tokens") ?? 0;
         if (Committed)
             return [];
 
@@ -237,6 +249,7 @@ internal sealed class MessagesStreamTakeover
         EnsureCommitted();
         OutputTokens += RelayJson.GetInt(data["usage"] as JsonObject, "output_tokens") ?? 0;
         _heldMessageDelta = upstreamEvent;
+        _heldStopReason = RelayJson.GetString(data["delta"] as JsonObject, "stop_reason");
         return [];
     }
 
@@ -245,6 +258,7 @@ internal sealed class MessagesStreamTakeover
         EnsureCommitted();
         var closing = CloseOpenText();
         Completed = true;
+        StopReason = _heldStopReason;
 
         return _heldMessageDelta is { } messageDelta
             ? [.. closing, messageDelta, upstreamEvent]

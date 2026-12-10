@@ -41,6 +41,15 @@ services:
       MessagesRelay__CompleteReplyTimeoutSeconds: ${MessagesRelay__CompleteReplyTimeoutSeconds:-600}
       GatewayCompatibility__CheckTimeout: ${GatewayCompatibility__CheckTimeout:-00:00:30}
       Gateways__EnabledProviderTypes: ${Gateways__EnabledProviderTypes:-}
+      Gateways__Health__FailureThreshold: ${Gateways__Health__FailureThreshold:-10}
+      Gateways__Health__Cooldowns: ${Gateways__Health__Cooldowns:-00:01:00,00:05:00,00:15:00}
+      Gateways__Health__TripResetAfter: ${Gateways__Health__TripResetAfter:-01:00:00}
+      Gateways__Health__NewSessionAfter502: ${Gateways__Health__NewSessionAfter502:-3}
+      MessagesRelay__RetryDelays: ${MessagesRelay__RetryDelays:-00:00:02,00:00:05,00:00:15,00:00:30}
+      MessagesRelay__StreamMaxRetryDuration: ${MessagesRelay__StreamMaxRetryDuration:-00:00:00}
+      MessagesRelay__NonStreamMaxRetryDuration: ${MessagesRelay__NonStreamMaxRetryDuration:-00:05:00}
+      Sessions__StorePromptPreview: ${Sessions__StorePromptPreview:-true}
+      Sessions__RetentionDays: ${Sessions__RetentionDays:-30}
     volumes:
       - dpkeys:/keys
     depends_on:

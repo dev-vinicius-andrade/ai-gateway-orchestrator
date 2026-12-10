@@ -12,17 +12,20 @@ namespace AiGatewayOrchestrator.Application.Services;
 /// Probes a configured gateway by listing its models with the configuration's own
 /// credentials. Status values (reachable / unreachable / unknown / disabled) are a frontend
 /// contract; <see cref="GatewayRoutingStatusResponse.Detail"/> explains failures without secrets.
-/// An inactive gateway is reported as disabled without any outbound call.
+/// An inactive gateway is reported as disabled and a gateway the circuit breaker marked down as
+/// down, both without any outbound call.
 /// </summary>
 public sealed class GatewayRoutingStatusService(
     IGatewayConfigurationRepository repository,
     IEnumerable<IGatewayProvider> providers,
-    IProviderTypePolicy providerTypePolicy) : IGatewayRoutingStatusService
+    IProviderTypePolicy providerTypePolicy,
+    IGatewayHealthTracker healthTracker) : IGatewayRoutingStatusService
 {
     private const string Reachable = "reachable";
     private const string Unreachable = "unreachable";
     private const string Unknown = "unknown";
     private const string Disabled = "disabled";
+    private const string Down = "down";
 
     public async Task<GatewayRoutingStatusResponse> GetStatusAsync(Guid gatewayId, CancellationToken cancellationToken = default)
     {
@@ -31,6 +34,10 @@ public sealed class GatewayRoutingStatusService(
 
         if (activity != GatewayActivity.Active)
             return Respond(configuration, Disabled, checkedAt: null, DescribeInactivity(activity, configuration.ProviderType));
+
+        var board = await healthTracker.GetBoardAsync(cancellationToken);
+        if (board.IsDown(configuration.Id))
+            return Respond(configuration, Down, checkedAt: null, board.DescribeDown(configuration.Id, healthTracker.MaxTrips));
 
         var provider = ResolveProvider(configuration.ProviderType);
 

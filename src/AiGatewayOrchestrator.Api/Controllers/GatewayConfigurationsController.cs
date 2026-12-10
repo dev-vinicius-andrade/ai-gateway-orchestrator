@@ -66,6 +66,16 @@ public sealed class GatewayConfigurationsController(
         return Ok(response);
     }
 
+    /// <summary>Clears the gateway's circuit breaker: a gateway marked down is routable again at once.</summary>
+    [HttpPost("{id:guid}/health/reset")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> ResetHealthAsync(Guid id, CancellationToken cancellationToken)
+    {
+        await service.ResetHealthAsync(id, cancellationToken);
+        return NoContent();
+    }
+
     [HttpGet("{id:guid}/status")]
     [ProducesResponseType(typeof(GatewayRoutingStatusResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]

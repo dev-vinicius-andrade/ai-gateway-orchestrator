@@ -7,6 +7,7 @@ export const content = {
   skipToContent: "Skip to content",
   navDashboard: "Dashboard",
   navGateways: "Gateways",
+  navSessions: "Sessions",
   navHistory: "History",
   navPlayground: "Playground",
   navCompatibility: "Compatibility",

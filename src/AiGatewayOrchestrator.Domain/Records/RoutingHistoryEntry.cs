@@ -18,19 +18,21 @@ public sealed record RoutingHistoryEntry(
     long DurationMs,
     IReadOnlyList<RoutingAttempt> Attempts)
 {
+    /// <param name="id">The entry id; a new time-ordered id when null (the relay passes its request id).</param>
     public static RoutingHistoryEntry Served(
         DateTimeOffset occurredAt,
         TimeSpan duration,
         IReadOnlyList<RoutingAttempt> attempts,
         GatewayConfiguration servedBy,
-        GatewayResponse response)
+        GatewayResponse response,
+        Guid? id = null)
     {
         ArgumentNullException.ThrowIfNull(attempts);
         ArgumentNullException.ThrowIfNull(servedBy);
         ArgumentNullException.ThrowIfNull(response);
 
         return new RoutingHistoryEntry(
-            Guid.CreateVersion7(occurredAt),
+            id ?? Guid.CreateVersion7(occurredAt),
             occurredAt.ToUniversalTime(),
             RoutingOutcome.Succeeded,
             servedBy.Id,
@@ -41,15 +43,17 @@ public sealed record RoutingHistoryEntry(
             [.. attempts]);
     }
 
+    /// <param name="id">The entry id; a new time-ordered id when null (the relay passes its request id).</param>
     public static RoutingHistoryEntry Failed(
         DateTimeOffset occurredAt,
         TimeSpan duration,
-        IReadOnlyList<RoutingAttempt> attempts)
+        IReadOnlyList<RoutingAttempt> attempts,
+        Guid? id = null)
     {
         ArgumentNullException.ThrowIfNull(attempts);
 
         return new RoutingHistoryEntry(
-            Guid.CreateVersion7(occurredAt),
+            id ?? Guid.CreateVersion7(occurredAt),
             occurredAt.ToUniversalTime(),
             RoutingOutcome.Failed,
             ServedByGatewayId: null,

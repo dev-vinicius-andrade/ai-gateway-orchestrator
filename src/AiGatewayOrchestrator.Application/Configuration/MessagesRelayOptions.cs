@@ -22,12 +22,32 @@ public sealed class MessagesRelayOptions
     /// </summary>
     public int CompleteReplyTimeoutSeconds { get; set; } = 600;
 
+    /// <summary>
+    /// Comma-separated waits between two rounds (a round tries every eligible gateway once):
+    /// the first value after round 1, the second after round 2, ..., the last one repeats.
+    /// Every value must be positive. Empty disables the retry loop (one round only).
+    /// Default "00:00:02,00:00:05,00:00:15,00:00:30".
+    /// </summary>
+    public string? RetryDelays { get; set; } = "00:00:02,00:00:05,00:00:15,00:00:30";
+
+    /// <summary>How long a streamed call keeps retrying, counted from its start. Zero (the default) means no limit.</summary>
+    public TimeSpan StreamMaxRetryDuration { get; set; } = TimeSpan.Zero;
+
+    /// <summary>How long a non-streamed call (<c>stream: false</c>, <c>count_tokens</c>) keeps retrying, counted from its start. Zero means no limit. Default 5 minutes.</summary>
+    public TimeSpan NonStreamMaxRetryDuration { get; set; } = TimeSpan.FromMinutes(5);
+
     public TimeSpan FirstEventTimeout => TimeSpan.FromSeconds(FirstEventTimeoutSeconds);
 
     public TimeSpan StreamIdleTimeout => TimeSpan.FromSeconds(StreamIdleTimeoutSeconds);
 
     public TimeSpan CompleteReplyTimeout => TimeSpan.FromSeconds(CompleteReplyTimeoutSeconds);
 
+    /// <summary>The parsed <see cref="RetryDelays"/>; empty when the loop is disabled or the setting is invalid.</summary>
+    public IReadOnlyList<TimeSpan> ParseRetryDelays() => TimeSpanList.ParsePositive(RetryDelays) ?? [];
+
     public bool IsValid() =>
-        FirstEventTimeoutSeconds >= 1 && StreamIdleTimeoutSeconds >= 1 && CompleteReplyTimeoutSeconds >= 1;
+        FirstEventTimeoutSeconds >= 1 && StreamIdleTimeoutSeconds >= 1 && CompleteReplyTimeoutSeconds >= 1
+        && TimeSpanList.ParsePositive(RetryDelays) is not null
+        && StreamMaxRetryDuration >= TimeSpan.Zero
+        && NonStreamMaxRetryDuration >= TimeSpan.Zero;
 }

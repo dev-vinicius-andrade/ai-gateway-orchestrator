@@ -63,4 +63,26 @@ public sealed class MigrationConsistencyTests
         Assert.Contains("""CREATE UNIQUE INDEX "IX_ApiKeys_Hash" ON "ApiKeys" ("Hash");""", script);
         Assert.DoesNotContain("GatewayConfigurations", script);
     }
+
+    [Fact]
+    public void AddGatewayHealthAndRelayEvents_CreatesBothTables_HealthCascadingWithItsGateway()
+    {
+        var options = new DbContextOptionsBuilder<GatewayDbContext>()
+            .UseNpgsql("Host=localhost;Database=model_check;Username=model_check")
+            .Options;
+        using var context = new GatewayDbContext(options);
+        var migrator = context.GetService<IMigrator>();
+
+        var script = migrator.GenerateScript(fromMigration: "20261209200000_AddAdminAndApiKeys", toMigration: "20261210090000_AddGatewayHealthAndRelayEvents");
+
+        Assert.Contains("""CREATE TABLE "GatewayHealth" """, script);
+        Assert.Contains("""CONSTRAINT "PK_GatewayHealth" PRIMARY KEY ("GatewayId")""", script);
+        Assert.Contains("""REFERENCES "GatewayConfigurations" ("Id") ON DELETE CASCADE""", script);
+        Assert.Contains("\"SessionGeneration\" integer NOT NULL DEFAULT 0", script);
+        Assert.Contains("\"LastFailureReason\" character varying(300)", script);
+        Assert.Contains("""CREATE TABLE "RelayEvents" """, script);
+        Assert.Contains("\"PromptPreview\" character varying(200)", script);
+        Assert.Contains("""CREATE INDEX "IX_RelayEvents_OccurredAt" ON "RelayEvents" ("OccurredAt");""", script);
+        Assert.Contains("""CREATE INDEX "IX_RelayEvents_SessionKey_OccurredAt" ON "RelayEvents" ("SessionKey", "OccurredAt");""", script);
+    }
 }

@@ -15,6 +15,8 @@ import { KeysPage } from "./pages/KeysPage";
 import { LoginPage } from "./pages/LoginPage";
 import { NotFoundPage } from "./pages/NotFoundPage";
 import { PlaygroundPage } from "./pages/PlaygroundPage";
+import { SessionDetailPage } from "./pages/SessionDetailPage";
+import { SessionsPage } from "./pages/SessionsPage";
 import { SetupPage } from "./pages/SetupPage";
 
 /** App shell: skip link, header navigation and the routed main region. */
@@ -31,6 +33,7 @@ export function App() {
             {content.navDashboard}
           </NavLink>
           <NavLink to="/gateways">{content.navGateways}</NavLink>
+          <NavLink to="/sessions">{content.navSessions}</NavLink>
           <NavLink to="/history">{content.navHistory}</NavLink>
           <NavLink to="/playground">{content.navPlayground}</NavLink>
           <NavLink to="/compatibility">{content.navCompatibility}</NavLink>
@@ -79,6 +82,8 @@ export function createAppRoutes({ initialAuthState }: AppRoutesOptions = {}): Ro
             { path: "/gateways", element: <GatewayListPage /> },
             { path: "/gateways/new", element: <GatewayNewPage /> },
             { path: "/gateways/:id/edit", element: <GatewayEditPage /> },
+            { path: "/sessions", element: <SessionsPage /> },
+            { path: "/sessions/:sessionKey", element: <SessionDetailPage /> },
             { path: "/history", element: <HistoryPage /> },
             { path: "/playground", element: <PlaygroundPage /> },
             { path: "/compatibility", element: <CompatibilityPage /> },

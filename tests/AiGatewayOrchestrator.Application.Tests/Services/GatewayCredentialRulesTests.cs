@@ -2,6 +2,7 @@ using System.Net;
 using AiGatewayOrchestrator.Application.DTOs;
 using AiGatewayOrchestrator.Application.Interfaces;
 using AiGatewayOrchestrator.Application.Services;
+using AiGatewayOrchestrator.Application.Tests.Services.Health;
 using AiGatewayOrchestrator.Domain.Entities;
 using AiGatewayOrchestrator.Domain.Exceptions;
 using AiGatewayOrchestrator.Domain.Interfaces;
@@ -47,7 +48,7 @@ public sealed class GatewayCredentialRulesTests
             .Returns(callInfo => callInfo.ArgAt<GatewayConfiguration>(0));
 
     private GatewayConfigurationApplicationService CreateSut() =>
-        new(_repository, _providers, TestProviderTypePolicies.Create(providers: _providers), Substitute.For<IModelCatalogCache>());
+        new(_repository, _providers, TestProviderTypePolicies.Create(providers: _providers), Substitute.For<IModelCatalogCache>(), TestHealthTrackers.AllUp());
 
     private IGatewayProvider AddProvider(string providerType, IReadOnlyList<CredentialField> fields)
     {

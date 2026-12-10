@@ -1,6 +1,7 @@
 using AiGatewayOrchestrator.Application.DTOs;
 using AiGatewayOrchestrator.Application.Interfaces;
 using AiGatewayOrchestrator.Application.Services;
+using AiGatewayOrchestrator.Application.Tests.Services.Health;
 using AiGatewayOrchestrator.Domain.Entities;
 using AiGatewayOrchestrator.Domain.Exceptions;
 using AiGatewayOrchestrator.Domain.Interfaces;
@@ -32,7 +33,7 @@ public sealed class GatewayCatalogInvalidationTests
     }
 
     private GatewayConfigurationApplicationService CreateSut() =>
-        new(_repository, _providers, TestProviderTypePolicies.Create(providers: _providers), _cache);
+        new(_repository, _providers, TestProviderTypePolicies.Create(providers: _providers), _cache, TestHealthTrackers.AllUp());
 
     private void AddProvider(string providerType)
     {

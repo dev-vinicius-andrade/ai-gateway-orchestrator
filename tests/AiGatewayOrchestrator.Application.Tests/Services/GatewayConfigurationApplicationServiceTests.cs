@@ -1,6 +1,8 @@
 using AiGatewayOrchestrator.Application.DTOs;
 using AiGatewayOrchestrator.Application.Interfaces;
 using AiGatewayOrchestrator.Application.Services;
+using AiGatewayOrchestrator.Application.Services.Health;
+using AiGatewayOrchestrator.Application.Tests.Services.Health;
 using AiGatewayOrchestrator.Domain.Entities;
 using AiGatewayOrchestrator.Domain.Exceptions;
 using AiGatewayOrchestrator.Domain.Interfaces;
@@ -15,11 +17,16 @@ public sealed class GatewayConfigurationApplicationServiceTests
 {
     private readonly IGatewayConfigurationRepository _repository = Substitute.For<IGatewayConfigurationRepository>();
     private readonly List<IGatewayProvider> _providers = [];
+    private readonly InMemoryGatewayHealthRepository _health = new();
+    private readonly RecordingEventRecorder _events = new();
+    private readonly ManualTimeProvider _clock = new(new DateTimeOffset(2026, 12, 10, 12, 0, 0, TimeSpan.Zero));
+
+    private GatewayHealthTracker HealthTracker() => TestHealthTrackers.Create(_health, _repository, _events, _clock);
 
     private string? _enabledProviderTypes;
 
     private GatewayConfigurationApplicationService CreateSut() =>
-        new(_repository, _providers, TestProviderTypePolicies.Create(_enabledProviderTypes, _providers), Substitute.For<IModelCatalogCache>());
+        new(_repository, _providers, TestProviderTypePolicies.Create(_enabledProviderTypes, _providers), Substitute.For<IModelCatalogCache>(), HealthTracker());
 
     private IGatewayProvider AddProvider(string providerType)
     {
@@ -642,4 +649,89 @@ public sealed class GatewayConfigurationApplicationServiceTests
         Assert.True(response.Enabled);
         Assert.True(response.ProviderTypeEnabled);
     }
+
+    private void MarkDown(GatewayConfiguration entity) =>
+        _health.Put(GatewayHealth.Rehydrate(entity.Id, 0, 2, _clock.GetUtcNow().AddMinutes(5), _clock.GetUtcNow(), _clock.GetUtcNow(), "HTTP 529", null, 0, 0));
+
+    [Fact]
+    public async Task GetByIdAsync_ReportsTheGatewayHealth_WithMaxTrips()
+    {
+        AddProvider("openai");
+        var entity = StoreEntity();
+        MarkDown(entity);
+
+        var health = (await CreateSut().GetByIdAsync(entity.Id)).Health;
+
+        Assert.Equal("down", health.State);
+        Assert.Equal(_clock.GetUtcNow().AddMinutes(5), health.DownUntil);
+        Assert.Equal((2, 3), (health.TripCount, health.MaxTrips));
+        Assert.Equal("HTTP 529", health.LastFailureReason);
+    }
+
+    [Fact]
+    public async Task GetAllAsync_GatewayWithoutHealthRow_IsUp()
+    {
+        AddProvider("openai");
+        _repository.GetAllOrderedByPriorityAsync(Arg.Any<CancellationToken>()).Returns([CreateEntity()]);
+
+        var health = Assert.Single(await CreateSut().GetAllAsync()).Health;
+
+        Assert.Equal("up", health.State);
+        Assert.Null(health.DownUntil);
+        Assert.Equal((0, 0, 3), (health.ConsecutiveFailures, health.TripCount, health.MaxTrips));
+    }
+
+    [Fact]
+    public async Task SetEnabledAsync_SwitchingAGatewayOn_ResetsItsHealth()
+    {
+        AddProvider("openai");
+        var entity = StoreEntity();
+        entity.Disable();
+        MarkDown(entity);
+
+        var response = await CreateSut().SetEnabledAsync(entity.Id, true);
+
+        Assert.Empty(_health.Rows);
+        Assert.Equal("up", response.Health.State);
+    }
+
+    [Fact]
+    public async Task SetEnabledAsync_SwitchingAGatewayOff_KeepsItsHealth()
+    {
+        AddProvider("openai");
+        var entity = StoreEntity();
+        MarkDown(entity);
+
+        await CreateSut().SetEnabledAsync(entity.Id, false);
+
+        Assert.Single(_health.Rows);
+    }
+
+    [Fact]
+    public async Task UpdateAsync_SwitchingAGatewayOn_ResetsItsHealth()
+    {
+        AddProvider("openai");
+        var entity = StoreEntity();
+        entity.Disable();
+        MarkDown(entity);
+
+        await CreateSut().UpdateAsync(entity.Id, new UpdateGatewayConfigurationRequest { Enabled = true });
+
+        Assert.Empty(_health.Rows);
+    }
+
+    [Fact]
+    public async Task ResetHealthAsync_ClearsTheHealthRow()
+    {
+        var entity = StoreEntity();
+        MarkDown(entity);
+
+        await CreateSut().ResetHealthAsync(entity.Id);
+
+        Assert.Empty(_health.Rows);
+    }
+
+    [Fact]
+    public async Task ResetHealthAsync_UnknownGateway_IsNotFound() =>
+        await Assert.ThrowsAsync<GatewayNotFoundException>(() => CreateSut().ResetHealthAsync(Guid.NewGuid()));
 }

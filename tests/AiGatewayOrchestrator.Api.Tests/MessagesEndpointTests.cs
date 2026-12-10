@@ -35,7 +35,8 @@ public sealed class MessagesEndpointTests
 
     private static GatewayApiFactory CreateFactory(FakeAnthropicHandler handler, params GatewayConfiguration[] gateways)
     {
-        var factory = new GatewayApiFactory { UpstreamHandler = handler };
+        // One pass over the gateways (no retry rounds): the retry loop has its own tests.
+        var factory = new GatewayApiFactory(settings: new Dictionary<string, string> { ["MessagesRelay:RetryDelays"] = "" }) { UpstreamHandler = handler };
         factory.UseConfigurations(gateways);
         return factory;
     }

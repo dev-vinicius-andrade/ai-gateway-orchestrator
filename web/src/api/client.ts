@@ -9,6 +9,10 @@ import type {
   SetupStatus,
   CreateGatewayConfigurationRequest,
   CredentialField,
+  EventsQuery,
+  GatewayHealth,
+  RelayEvent,
+  SessionSummary,
   Credentials,
   ModelPreviewRequest,
   GatewayCompatibilityResult,
@@ -83,8 +87,105 @@ function isGatewayWithFlagsLike(value: unknown): boolean {
     isBooleanOrMissing(candidate.enabled) &&
     isBooleanOrMissing(candidate.providerTypeEnabled) &&
     (candidate.credentialKeys === undefined || isStringArray(candidate.credentialKeys)) &&
-    (candidate.baseUrl === undefined || isStringOrNull(candidate.baseUrl))
+    (candidate.baseUrl === undefined || isStringOrNull(candidate.baseUrl)) &&
+    (candidate.health === undefined || candidate.health === null || isGatewayHealthLike(candidate.health))
   );
+}
+
+function isNumberOrNull(value: unknown): boolean {
+  return value === null || typeof value === "number";
+}
+
+function isGatewayHealthLike(value: unknown): boolean {
+  if (value === null || typeof value !== "object") return false;
+  const candidate = value as Record<string, unknown>;
+  return (
+    (candidate.state === "up" || candidate.state === "down" || candidate.state === "trial") &&
+    isStringOrNull(candidate.downUntil) &&
+    typeof candidate.consecutiveFailures === "number" &&
+    typeof candidate.tripCount === "number" &&
+    (candidate.maxTrips === undefined || typeof candidate.maxTrips === "number") &&
+    isStringOrNull(candidate.lastFailureAt) &&
+    isStringOrNull(candidate.lastFailureReason) &&
+    isStringOrNull(candidate.lastSuccessAt)
+  );
+}
+
+function isRelayEventLike(value: unknown): boolean {
+  if (value === null || typeof value !== "object") return false;
+  const candidate = value as Record<string, unknown>;
+  return (
+    typeof candidate.id === "string" &&
+    isStringNullOrMissing(candidate.requestId) &&
+    (candidate.sessionKey === undefined || typeof candidate.sessionKey === "string") &&
+    typeof candidate.occurredAt === "string" &&
+    typeof candidate.kind === "string" &&
+    isStringNullOrMissing(candidate.gatewayId) &&
+    isStringNullOrMissing(candidate.gatewayName) &&
+    isStringNullOrMissing(candidate.detail) &&
+    isStringNullOrMissing(candidate.model) &&
+    (candidate.inputTokens === undefined || isNumberOrNull(candidate.inputTokens)) &&
+    (candidate.outputTokens === undefined || isNumberOrNull(candidate.outputTokens)) &&
+    isStringNullOrMissing(candidate.promptPreview)
+  );
+}
+
+/** Missing nullable fields become null; unknown extra fields are dropped. */
+function toRelayEvent(value: unknown): RelayEvent {
+  const payload = value as Partial<RelayEvent> & Pick<RelayEvent, "id" | "occurredAt" | "kind">;
+  return {
+    id: payload.id,
+    requestId: payload.requestId ?? null,
+    ...(payload.sessionKey === undefined ? {} : { sessionKey: payload.sessionKey }),
+    occurredAt: payload.occurredAt,
+    kind: payload.kind,
+    gatewayId: payload.gatewayId ?? null,
+    gatewayName: payload.gatewayName ?? null,
+    detail: payload.detail ?? null,
+    model: payload.model ?? null,
+    inputTokens: payload.inputTokens ?? null,
+    outputTokens: payload.outputTokens ?? null,
+    promptPreview: payload.promptPreview ?? null,
+  };
+}
+
+function isSessionSummaryLike(value: unknown): boolean {
+  if (value === null || typeof value !== "object") return false;
+  const candidate = value as Record<string, unknown>;
+  return (
+    typeof candidate.sessionKey === "string" &&
+    typeof candidate.firstSeenAt === "string" &&
+    typeof candidate.lastActivityAt === "string" &&
+    typeof candidate.requests === "number" &&
+    typeof candidate.failedRequests === "number" &&
+    typeof candidate.switches === "number" &&
+    typeof candidate.takeovers === "number" &&
+    isStringNullOrMissing(candidate.lastGatewayName) &&
+    isStringNullOrMissing(candidate.lastPromptPreview)
+  );
+}
+
+function toSessionSummary(value: unknown): SessionSummary {
+  const payload = value as SessionSummary;
+  return {
+    sessionKey: payload.sessionKey,
+    firstSeenAt: payload.firstSeenAt,
+    lastActivityAt: payload.lastActivityAt,
+    requests: payload.requests,
+    failedRequests: payload.failedRequests,
+    switches: payload.switches,
+    takeovers: payload.takeovers,
+    lastGatewayName: payload.lastGatewayName ?? null,
+    lastPromptPreview: payload.lastPromptPreview ?? null,
+  };
+}
+
+function eventsQueryString({ after, limit }: EventsQuery): string {
+  const params = new URLSearchParams();
+  if (after !== undefined) params.set("after", after);
+  if (limit !== undefined) params.set("limit", String(limit));
+  const query = params.toString();
+  return query === "" ? "" : `?${query}`;
 }
 
 type GatewayPayload = Omit<
@@ -95,6 +196,7 @@ type GatewayPayload = Omit<
   providerTypeEnabled?: boolean;
   credentialKeys?: string[];
   baseUrl?: string | null;
+  health?: GatewayHealth | null;
 };
 
 /**
@@ -233,7 +335,8 @@ function isRoutingStatusLike(value: unknown): boolean {
     (candidate.status === "reachable" ||
       candidate.status === "unreachable" ||
       candidate.status === "unknown" ||
-      candidate.status === "disabled") &&
+      candidate.status === "disabled" ||
+      candidate.status === "down") &&
     // Older backends omit `detail`; treat a missing field as null.
     (candidate.detail === undefined || isStringOrNull(candidate.detail))
   );
@@ -674,6 +777,45 @@ export class HttpApiClient {
   /** 400 (wrong current password, invalid new one) surfaces as ApiError. */
   async changePassword(req: ChangePasswordRequest): Promise<void> {
     await requestRaw(`${BASE}/auth/password`, json("PUT", req));
+  }
+
+  /** Brings a down gateway back now by clearing its health record. 404 surfaces as ApiError. */
+  async resetGatewayHealth(id: string): Promise<void> {
+    await requestRaw(
+      `${BASE}/gateway-configurations/${encodeURIComponent(id)}/health/reset`,
+      json("POST"),
+    );
+  }
+
+  /** Claude Code sessions seen by the relay, newest activity first. */
+  async listSessions(limit = 50): Promise<SessionSummary[]> {
+    const { status, body } = await requestRaw(
+      `${BASE}/sessions?limit=${encodeURIComponent(String(limit))}`,
+    );
+    if (!Array.isArray(body) || !body.every(isSessionSummaryLike)) {
+      throw malformedResponse(status, "GET /api/sessions", "a list of sessions");
+    }
+    return body.map(toSessionSummary);
+  }
+
+  /** One session's events, oldest first; `after` returns only newer ones (polling). */
+  async listSessionEvents(sessionKey: string, query: EventsQuery = {}): Promise<RelayEvent[]> {
+    const { status, body } = await requestRaw(
+      `${BASE}/sessions/${encodeURIComponent(sessionKey)}/events${eventsQueryString(query)}`,
+    );
+    if (!Array.isArray(body) || !body.every(isRelayEventLike)) {
+      throw malformedResponse(status, "GET /api/sessions/{sessionKey}/events", "a list of relay events");
+    }
+    return body.map(toRelayEvent);
+  }
+
+  /** The latest events across every session. */
+  async listRecentEvents(query: EventsQuery = {}): Promise<RelayEvent[]> {
+    const { status, body } = await requestRaw(`${BASE}/events/recent${eventsQueryString(query)}`);
+    if (!Array.isArray(body) || !body.every(isRelayEventLike)) {
+      throw malformedResponse(status, "GET /api/events/recent", "a list of relay events");
+    }
+    return body.map(toRelayEvent);
   }
 
   /** Every key, newest first, revoked ones included. */

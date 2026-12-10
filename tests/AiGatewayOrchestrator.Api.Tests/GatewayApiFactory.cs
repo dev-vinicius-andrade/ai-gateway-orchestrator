@@ -23,7 +23,8 @@ namespace AiGatewayOrchestrator.Api.Tests;
 /// Hosts the real API pipeline with the configuration repository, every gateway provider
 /// and the summarization client replaced by substitutes, the routing history store by
 /// <see cref="InMemoryRoutingHistoryStore"/> (<see cref="History"/>) and the admin and API key
-/// stores by in-memory ones (<see cref="Admins"/>, <see cref="ApiKeys"/>), so no database or
+/// stores by in-memory ones (<see cref="Admins"/>, <see cref="ApiKeys"/>), gateway health and the
+/// session timeline likewise (<see cref="Health"/>, <see cref="Events"/>), so no database or
 /// network is touched (startup migrations are switched off). Register providers and
 /// configurations before the first CreateClient call. <paramref name="apiKey"/> is the legacy
 /// <c>Auth:ApiKey</c>; pass <c>apiKey: null</c> to start without it. <paramref name="settings"/>
@@ -52,6 +53,10 @@ public sealed partial class GatewayApiFactory(
     public InMemoryAdminUserRepository Admins { get; } = new();
 
     public InMemoryApiKeyRepository ApiKeys { get; } = new();
+
+    public InMemoryGatewayHealthRepository Health { get; } = new();
+
+    public InMemoryRelayEventStore Events { get; } = new();
 
     public CapturingLoggerProvider Logs { get; } = new();
 
@@ -154,12 +159,16 @@ public sealed partial class GatewayApiFactory(
         services.RemoveAll<IRoutingHistoryStore>();
         services.RemoveAll<IAdminUserRepository>();
         services.RemoveAll<IApiKeyRepository>();
+        services.RemoveAll<IGatewayHealthRepository>();
+        services.RemoveAll<IRelayEventStore>();
 
         services.AddSingleton(Repository);
         services.AddSingleton(SummarizationClient);
         services.AddSingleton<IRoutingHistoryStore>(History);
         services.AddSingleton<IAdminUserRepository>(Admins);
         services.AddSingleton<IApiKeyRepository>(ApiKeys);
+        services.AddSingleton<IGatewayHealthRepository>(Health);
+        services.AddSingleton<IRelayEventStore>(Events);
         _providers.ForEach(provider => services.AddSingleton(provider));
         if (UpstreamHandler is { } handler)
             services.ConfigureAll<HttpClientFactoryOptions>(options =>

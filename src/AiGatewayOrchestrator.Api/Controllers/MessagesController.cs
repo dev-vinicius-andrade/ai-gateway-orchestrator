@@ -47,7 +47,7 @@ public sealed class MessagesController(IAnthropicMessagesRelay relay) : Controll
 
         try
         {
-            await relayCall(new MessagesRelayRequest(body, ReadClientHeaders()), sink, cancellationToken);
+            await relayCall(new MessagesRelayRequest(body, ReadClientHeaders()) { ClientSessionId = ReadClientSessionId() }, sink, cancellationToken);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -66,6 +66,10 @@ public sealed class MessagesController(IAnthropicMessagesRelay relay) : Controll
             return null;
         }
     }
+
+    // Claude Code's session id: groups the call on the session timeline, never forwarded upstream.
+    private string? ReadClientSessionId() =>
+        Request.Headers[MessagesRelayRequest.SessionIdHeader].FirstOrDefault();
 
     private AnthropicClientHeaders ReadClientHeaders() =>
         new(

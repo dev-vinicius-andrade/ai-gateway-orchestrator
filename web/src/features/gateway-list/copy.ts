@@ -31,6 +31,7 @@ export const gatewayListCopy = {
     unreachable: "Unreachable",
     unknown: "Unknown",
     disabled: "Disabled",
+    down: "Down",
     checking: "Checking…",
   },
   enabledLabel: "Enabled",
@@ -43,4 +44,5 @@ export const gatewayListCopy = {
     `${providerType} is disabled in the server configuration (Gateways__EnabledProviderTypes). This gateway cannot be switched on until the server enables the type.`,
   reorderFailed: "Reorder failed — the previous order is restored.",
   retryReorderLabel: "Retry reorder",
+  parkedNote: "Switched off after being marked down 3 times. Switch it on to use it again.",
 } as const;

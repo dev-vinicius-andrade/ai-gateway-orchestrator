@@ -5,6 +5,7 @@ using AiGatewayOrchestrator.Infrastructure.Configuration;
 using AiGatewayOrchestrator.Infrastructure.Persistence;
 using AiGatewayOrchestrator.Infrastructure.Providers;
 using AiGatewayOrchestrator.Infrastructure.Security;
+using AiGatewayOrchestrator.Infrastructure.Sessions;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
@@ -26,6 +27,10 @@ public static class InfrastructureExtensions
         services.AddScoped<IRoutingHistoryStore, PostgresRoutingHistoryStore>();
         services.AddScoped<IAdminUserRepository, PostgresAdminUserRepository>();
         services.AddScoped<IApiKeyRepository, PostgresApiKeyRepository>();
+        services.AddScoped<IGatewayHealthRepository, PostgresGatewayHealthRepository>();
+        services.AddScoped<IRelayEventStore, PostgresRelayEventStore>();
+        services.AddHostedService<RelayEventWriterService>();
+        services.AddHostedService<RelayEventRetentionService>();
         services.AddSingleton<IAdminPasswordHasher, AdminPasswordHasher>();
         services.AddSingleton<IApiKeySecrets, ApiKeySecrets>();
         services.AddOptions<RoutingHistoryOptions>()
@@ -59,6 +64,7 @@ public static class InfrastructureExtensions
         // A streamed reply may run for many minutes: the relay enforces first-event and idle
         // timeouts itself, so the client's own 100 s default must not cut streams off.
         services.AddHttpClient<AnthropicMessagesUpstream>(client => client.Timeout = Timeout.InfiniteTimeSpan);
+        services.AddSingleton<UpstreamSessionClients>();
         // Compatibility checks enforce their own per-check deadline through a CancellationTokenSource.
         services.AddHttpClient<HttpGatewayCompatibilityProbe>(client => client.Timeout = Timeout.InfiniteTimeSpan);
 

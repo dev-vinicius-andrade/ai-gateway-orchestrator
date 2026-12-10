@@ -1,0 +1,75 @@
+/**
+ * Sessions and relay activity UI copy, separated from components.
+ */
+export const sessionsContent = {
+  listHeading: "Sessions",
+  listHint: "Claude Code sessions the relay has served, most recent activity first. Refreshes every 5 seconds.",
+  tableCaption: "Claude Code sessions",
+  columns: {
+    session: "Session",
+    lastActivity: "Last activity",
+    requests: "Requests",
+    failures: "Failures",
+    switches: "Switches",
+    takeovers: "Takeovers",
+    lastGateway: "Last gateway",
+    lastPrompt: "Last prompt",
+  },
+  none: "—",
+  empty: {
+    title: "No sessions yet",
+    description: "Sessions appear here once Claude Code sends requests through the relay.",
+  },
+  refreshFailed: "Could not refresh; showing the last data received. Retrying…",
+  backToSessions: "All sessions",
+  detailHeading: "Session",
+  detailHint: "Every request this session sent through the relay, oldest first. Refreshes every 3 seconds.",
+  timelineLabel: "Requests in this session",
+  timelineScrollLabel: "Session timeline",
+  detailEmpty: {
+    title: "No events for this session",
+    description: "Nothing has been recorded for this session yet, or its events are older than the retention period.",
+  },
+  newEvents: (count: number) => (count === 1 ? "1 new event" : `${count} new events`),
+  requestHeading: (index: number) => `Request ${index}`,
+  gatewayEventsHeading: "Gateway event",
+  requestStatus: {
+    completed: "Completed",
+    failed: "Failed",
+    "in-progress": "In progress",
+  },
+  labels: {
+    model: "Model",
+    gateway: "Gateway",
+    duration: "Duration",
+    tokens: "Tokens",
+    prompt: "Prompt",
+  },
+  tokens: (input: number | null, output: number | null) => `${input ?? 0} in / ${output ?? 0} out`,
+  noPreview: "No prompt preview",
+  announceCompleted: (gateway: string | null) =>
+    gateway === null ? "A request completed." : `A request completed on ${gateway}.`,
+  announceFailed: (reason: string | null) =>
+    reason === null ? "A request failed." : `A request failed: ${reason}`,
+  kinds: {
+    "request-started": "Started",
+    "attempt-failed": "Attempt failed",
+    "gateway-switched": "Switched gateway",
+    takeover: "Takeover",
+    "retry-wait": "Waiting to retry",
+    "request-completed": "Completed",
+    "request-failed": "Failed",
+    "gateway-down": "Gateway down",
+    "gateway-up": "Gateway back up",
+    "gateway-parked": "Gateway switched off",
+    "new-session": "New upstream session",
+  },
+  relative: {
+    justNow: "just now",
+    seconds: (n: number) => `${n} s ago`,
+    minutes: (n: number) => `${n} min ago`,
+    hours: (n: number) => `${n} h ago`,
+    days: (n: number) => `${n} d ago`,
+  },
+  duration: (ms: number) => (ms < 1000 ? `${ms} ms` : `${(ms / 1000).toFixed(1)} s`),
+} as const;

@@ -16,7 +16,7 @@ partial class GatewayDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261209200000_AddAdminAndApiKeys";
+    public override string LastMigrationId => "20261210090000_AddGatewayHealthAndRelayEvents";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -151,6 +151,101 @@ partial class GatewayDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("GatewayConfigurations");
             });
 
+        modelBuilder.Entity("AiGatewayOrchestrator.Infrastructure.Persistence.GatewayHealthEntity", b =>
+            {
+                b.Property<Guid>("GatewayId")
+                    .HasColumnType("uuid");
+
+                b.Property<int>("Consecutive502")
+                    .HasColumnType("integer");
+
+                b.Property<int>("ConsecutiveFailures")
+                    .HasColumnType("integer");
+
+                b.Property<DateTimeOffset?>("DownUntil")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<DateTimeOffset?>("LastFailureAt")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<string>("LastFailureReason")
+                    .HasMaxLength(300)
+                    .HasColumnType("character varying(300)");
+
+                b.Property<DateTimeOffset?>("LastSuccessAt")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<DateTimeOffset?>("LastTripAt")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<int>("SessionGeneration")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("integer")
+                    .HasDefaultValue(0);
+
+                b.Property<int>("TripCount")
+                    .HasColumnType("integer");
+
+                b.HasKey("GatewayId");
+
+                b.ToTable("GatewayHealth");
+            });
+
+        modelBuilder.Entity("AiGatewayOrchestrator.Infrastructure.Persistence.RelayEventEntity", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid");
+
+                b.Property<string>("Detail")
+                    .HasMaxLength(500)
+                    .HasColumnType("character varying(500)");
+
+                b.Property<Guid?>("GatewayId")
+                    .HasColumnType("uuid");
+
+                b.Property<string>("GatewayName")
+                    .HasMaxLength(256)
+                    .HasColumnType("character varying(256)");
+
+                b.Property<int?>("InputTokens")
+                    .HasColumnType("integer");
+
+                b.Property<string>("Kind")
+                    .IsRequired()
+                    .HasMaxLength(32)
+                    .HasColumnType("character varying(32)");
+
+                b.Property<string>("Model")
+                    .HasMaxLength(256)
+                    .HasColumnType("character varying(256)");
+
+                b.Property<DateTime>("OccurredAt")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<int?>("OutputTokens")
+                    .HasColumnType("integer");
+
+                b.Property<string>("PromptPreview")
+                    .HasMaxLength(200)
+                    .HasColumnType("character varying(200)");
+
+                b.Property<Guid>("RequestId")
+                    .HasColumnType("uuid");
+
+                b.Property<string>("SessionKey")
+                    .IsRequired()
+                    .HasMaxLength(128)
+                    .HasColumnType("character varying(128)");
+
+                b.HasKey("Id");
+
+                b.HasIndex("OccurredAt");
+
+                b.HasIndex("SessionKey", "OccurredAt");
+
+                b.ToTable("RelayEvents");
+            });
+
         modelBuilder.Entity("AiGatewayOrchestrator.Infrastructure.Persistence.RoutingHistoryEntryEntity", b =>
             {
                 b.Property<Guid>("Id")
@@ -189,6 +284,14 @@ partial class GatewayDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex("OccurredAt");
 
                 b.ToTable("RoutingHistoryEntries");
+            });
+        modelBuilder.Entity("AiGatewayOrchestrator.Infrastructure.Persistence.GatewayHealthEntity", b =>
+            {
+                b.HasOne("AiGatewayOrchestrator.Infrastructure.Persistence.GatewayConfigurationEntity", null)
+                    .WithOne()
+                    .HasForeignKey("AiGatewayOrchestrator.Infrastructure.Persistence.GatewayHealthEntity", "GatewayId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
             });
 #pragma warning restore 612, 618
     }

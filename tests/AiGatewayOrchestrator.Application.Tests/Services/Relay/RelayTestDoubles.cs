@@ -47,6 +47,19 @@ internal sealed class ScriptedUpstream : IAnthropicMessagesUpstream
     public void Throws(string gatewayName, Exception exception) =>
         Script(gatewayName, _ => Task.FromException<UpstreamReply>(exception));
 
+    /// <summary>The n-th request to the gateway gets the n-th reply; the last one repeats.</summary>
+    public void InTurn(string gatewayName, params Func<CancellationToken, Task<UpstreamReply>>[] replies)
+    {
+        var calls = 0;
+        Script(gatewayName, cancellationToken => replies[Math.Min(Interlocked.Increment(ref calls) - 1, replies.Length - 1)](cancellationToken));
+    }
+
+    public static Func<CancellationToken, Task<UpstreamReply>> Status(int statusCode, string body = """{"type":"error","error":{"type":"api_error","message":"upstream trouble"}}""") =>
+        _ => Task.FromResult(UpstreamReply.Completed(statusCode, body, "application/json"));
+
+    public static Func<CancellationToken, Task<UpstreamReply>> Stream(params ServerSentEvent[] events) =>
+        _ => Task.FromResult(UpstreamReply.Streaming(Play(events, Ending.End)));
+
     public void NeverAnswers(string gatewayName) =>
         Script(gatewayName, async cancellationToken =>
         {
@@ -56,7 +69,9 @@ internal sealed class ScriptedUpstream : IAnthropicMessagesUpstream
 
     public Task<UpstreamReply> SendAsync(UpstreamMessagesRequest request, CancellationToken cancellationToken = default)
     {
-        _requests.Add(request);
+        lock (_requests)
+            _requests.Add(request);
+
         return _scripts.TryGetValue(request.Gateway.Name, out var reply)
             ? reply(cancellationToken)
             : throw new InvalidOperationException($"No script for gateway {request.Gateway.Name}");
@@ -134,16 +149,18 @@ internal sealed class RecordingSink : IMessagesResponseSink
             .Select(sseEvent => (sseEvent.Event, Data(sseEvent)["index"]!.GetValue<int>()))];
 
     /// <summary>
-    /// One message_start first; block indexes 0, 1, 2, ... each started once, receiving deltas
+    /// One message_start first (after any keep-alive pings); block indexes 0, 1, 2, ... each started once, receiving deltas
     /// only while open, stopped once, one block open at a time; ends with one message_stop
     /// (or, when <paramref name="endsWithError"/>, with an error event).
     /// </summary>
     public void AssertWellFormed(bool endsWithError = false)
     {
-        Assert.Equal("message_start", _events[0].Event);
-        Assert.Single(_events, sseEvent => sseEvent.Event == "message_start");
-        Assert.Equal(endsWithError ? "error" : "message_stop", _events[^1].Event);
-        Assert.Equal(endsWithError ? 0 : 1, _events.Count(sseEvent => sseEvent.Event == "message_stop"));
+        // Keep-alive pings written while the relay waited for its next round may come first.
+        var message = _events.SkipWhile(sseEvent => sseEvent.Event == "ping").ToList();
+        Assert.Equal("message_start", message[0].Event);
+        Assert.Single(message, sseEvent => sseEvent.Event == "message_start");
+        Assert.Equal(endsWithError ? "error" : "message_stop", message[^1].Event);
+        Assert.Equal(endsWithError ? 0 : 1, message.Count(sseEvent => sseEvent.Event == "message_stop"));
 
         int? open = null;
         var next = 0;

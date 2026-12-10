@@ -1,5 +1,7 @@
 using System.Net;
 using AiGatewayOrchestrator.Application.Services;
+using AiGatewayOrchestrator.Application.Services.Health;
+using AiGatewayOrchestrator.Application.Tests.Services.Health;
 using AiGatewayOrchestrator.Domain.Entities;
 using AiGatewayOrchestrator.Domain.Exceptions;
 using AiGatewayOrchestrator.Domain.Interfaces;
@@ -19,10 +21,15 @@ public sealed class GatewayRoutingStatusServiceTests
 
     private readonly IGatewayConfigurationRepository _repository = Substitute.For<IGatewayConfigurationRepository>();
     private readonly List<IGatewayProvider> _providers = [];
+    private readonly InMemoryGatewayHealthRepository _health = new();
+    private readonly RecordingEventRecorder _events = new();
+    private readonly ManualTimeProvider _clock = new(new DateTimeOffset(2026, 12, 10, 12, 0, 0, TimeSpan.Zero));
+
+    private GatewayHealthTracker HealthTracker() => TestHealthTrackers.Create(_health, _repository, _events, _clock);
 
     private string? _enabledProviderTypes;
 
-    private GatewayRoutingStatusService CreateSut() => new(_repository, _providers, TestProviderTypePolicies.Create(_enabledProviderTypes));
+    private GatewayRoutingStatusService CreateSut() => new(_repository, _providers, TestProviderTypePolicies.Create(_enabledProviderTypes), HealthTracker());
 
     private GatewayConfiguration StoreEntity(string providerType = "openai")
     {
@@ -247,4 +254,31 @@ public sealed class GatewayRoutingStatusServiceTests
 
     private sealed class TestProviderException(string message, HttpStatusCode? statusCode = null, bool isTimeout = false)
         : GatewayProviderException(message, statusCode, isTimeout);
+
+    [Fact]
+    public async Task GetStatusAsync_GatewayMarkedDown_ReportsDownWithoutProbing()
+    {
+        var entity = StoreEntity();
+        var provider = AddProvider(entity.ProviderType, Task.FromResult<IReadOnlyList<ModelInfo>>([]));
+        _health.Put(GatewayHealth.Rehydrate(entity.Id, 0, 1, _clock.GetUtcNow().AddMinutes(1), _clock.GetUtcNow(), _clock.GetUtcNow(), "HTTP 529", null, 0, 0));
+
+        var result = await CreateSut().GetStatusAsync(entity.Id);
+
+        Assert.Equal("down", result.Status);
+        Assert.Null(result.CheckedAt);
+        Assert.Equal("marked down until 12:01:00 UTC (trip 1 of 3): HTTP 529", result.Detail);
+        await provider.DidNotReceiveWithAnyArgs().ListModelsAsync(default, default);
+    }
+
+    [Fact]
+    public async Task GetStatusAsync_DownPeriodOver_ProbesAgain()
+    {
+        var entity = StoreEntity();
+        AddProvider(entity.ProviderType, Task.FromResult<IReadOnlyList<ModelInfo>>([new ModelInfo("gpt-4", "GPT-4", false)]));
+        _health.Put(GatewayHealth.Rehydrate(entity.Id, 0, 1, _clock.GetUtcNow().AddSeconds(-1), _clock.GetUtcNow().AddMinutes(-1), null, "HTTP 529", null, 0, 0));
+
+        var result = await CreateSut().GetStatusAsync(entity.Id);
+
+        Assert.Equal("reachable", result.Status);
+    }
 }

@@ -1,5 +1,7 @@
 using AiGatewayOrchestrator.Application.Interfaces;
 using AiGatewayOrchestrator.Application.Services;
+using AiGatewayOrchestrator.Application.Services.Health;
+using AiGatewayOrchestrator.Application.Tests.Services.Health;
 using AiGatewayOrchestrator.Domain.Entities;
 using AiGatewayOrchestrator.Domain.Exceptions;
 using AiGatewayOrchestrator.Domain.Interfaces;
@@ -18,10 +20,16 @@ public sealed class RoutingEngineTests
     private readonly IContextSummarizer _summarizer = Substitute.For<IContextSummarizer>();
     private readonly IRoutingHistoryStore _historyStore = Substitute.For<IRoutingHistoryStore>();
     private readonly List<IGatewayProvider> _providers = [];
+    private readonly InMemoryGatewayHealthRepository _health = new();
+    private readonly RecordingEventRecorder _events = new();
+    private readonly ManualTimeProvider _clock = new(new DateTimeOffset(2026, 12, 10, 12, 0, 0, TimeSpan.Zero));
+
+    private GatewayHealthTracker HealthTracker() => TestHealthTrackers.Create(_health, _repository, _events, _clock);
+
     private string? _enabledProviderTypes;
 
     private RoutingEngine CreateSut() =>
-        new(_repository, _providers, TestProviderTypePolicies.Create(_enabledProviderTypes), _summarizer, _historyStore, TimeProvider.System, NullLogger<RoutingEngine>.Instance);
+        new(_repository, _providers, TestProviderTypePolicies.Create(_enabledProviderTypes), _summarizer, _historyStore, HealthTracker(), TimeProvider.System, NullLogger<RoutingEngine>.Instance);
 
     private static GatewayPrompt CreatePrompt(string content = "test prompt") =>
         new(content, [new ChatMessage("user", content)], "model-1", EffortLevel.Medium, false);

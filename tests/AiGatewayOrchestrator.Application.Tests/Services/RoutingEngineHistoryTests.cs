@@ -1,5 +1,6 @@
 using AiGatewayOrchestrator.Application.Interfaces;
 using AiGatewayOrchestrator.Application.Services;
+using AiGatewayOrchestrator.Application.Tests.Services.Health;
 using AiGatewayOrchestrator.Domain.Entities;
 using AiGatewayOrchestrator.Domain.Exceptions;
 using AiGatewayOrchestrator.Domain.Interfaces;
@@ -34,7 +35,7 @@ public sealed class RoutingEngineHistoryTests
     private string? _enabledProviderTypes;
 
     private RoutingEngine CreateSut() =>
-        new(_repository, _providers, TestProviderTypePolicies.Create(_enabledProviderTypes), _summarizer, _historyStore, TimeProvider.System, NullLogger<RoutingEngine>.Instance);
+        new(_repository, _providers, TestProviderTypePolicies.Create(_enabledProviderTypes), _summarizer, _historyStore, TestHealthTrackers.AllUp(), TimeProvider.System, NullLogger<RoutingEngine>.Instance);
 
     private static GatewayPrompt CreatePrompt() =>
         new("secret prompt text", [new ChatMessage("user", "secret prompt text")], "model-1", EffortLevel.Medium, false);

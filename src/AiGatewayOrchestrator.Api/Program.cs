@@ -4,6 +4,8 @@ using AiGatewayOrchestrator.Api.Startup;
 using AiGatewayOrchestrator.Application.Configuration;
 using AiGatewayOrchestrator.Application.Interfaces;
 using AiGatewayOrchestrator.Application.Services;
+using AiGatewayOrchestrator.Application.Services.Health;
+using AiGatewayOrchestrator.Application.Services.Sessions;
 using AiGatewayOrchestrator.Infrastructure;
 using Microsoft.Extensions.Options;
 
@@ -44,8 +46,23 @@ builder.Services.AddOptions<MessagesRelayOptions>()
     .Bind(builder.Configuration.GetSection(MessagesRelayOptions.SectionName))
     .Validate(
         options => options.IsValid(),
-        $"{MessagesRelayOptions.SectionName}:FirstEventTimeoutSeconds, StreamIdleTimeoutSeconds and CompleteReplyTimeoutSeconds must be at least 1.")
+        $"{MessagesRelayOptions.SectionName}:FirstEventTimeoutSeconds, StreamIdleTimeoutSeconds and CompleteReplyTimeoutSeconds must be at least 1, RetryDelays a comma-separated list of positive TimeSpans (or empty), StreamMaxRetryDuration and NonStreamMaxRetryDuration not negative.")
     .ValidateOnStart();
+builder.Services.AddOptions<GatewayHealthOptions>()
+    .Bind(builder.Configuration.GetSection(GatewayHealthOptions.SectionName))
+    .Validate(
+        options => options.IsValid(),
+        $"{GatewayHealthOptions.SectionName}: FailureThreshold and NewSessionAfter502 must be at least 1, Cooldowns a non-empty comma-separated list of positive TimeSpans, TripResetAfter not negative.")
+    .ValidateOnStart();
+builder.Services.AddSingleton<GatewayHealthLocks>();
+builder.Services.AddScoped<IGatewayHealthTracker, GatewayHealthTracker>();
+builder.Services.AddOptions<SessionsOptions>()
+    .Bind(builder.Configuration.GetSection(SessionsOptions.SectionName))
+    .Validate(options => options.IsValid(), $"{SessionsOptions.SectionName}:RetentionDays must be at least 1.")
+    .ValidateOnStart();
+builder.Services.AddSingleton<RelayEventChannel>();
+builder.Services.AddSingleton<IRelayEventRecorder>(sp => sp.GetRequiredService<RelayEventChannel>());
+builder.Services.AddScoped<ISessionTimelineService, SessionTimelineService>();
 builder.Services.AddSingleton(TimeProvider.System);
 
 builder.Services.AddExceptionHandler<CredentialsUnreadableExceptionHandler>();

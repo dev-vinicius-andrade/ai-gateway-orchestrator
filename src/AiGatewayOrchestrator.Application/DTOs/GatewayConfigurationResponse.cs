@@ -31,14 +31,19 @@ public sealed class GatewayConfigurationResponse
     public DateTimeOffset CreatedAt { get; set; }
     public DateTimeOffset UpdatedAt { get; set; }
 
+    /// <summary>The gateway's circuit-breaker state (up, down or trial).</summary>
+    public GatewayHealthResponse Health { get; set; } = new();
+
     /// <summary>
-    /// Maps a configuration; <paramref name="providerTypeEnabled"/> comes from the server configuration and
-    /// <paramref name="credentialSchema"/> from the provider handling its type, not from the entity.
+    /// Maps a configuration; <paramref name="providerTypeEnabled"/> comes from the server configuration,
+    /// <paramref name="credentialSchema"/> from the provider handling its type and <paramref name="health"/>
+    /// from the health tracker, not from the entity.
     /// </summary>
     public static GatewayConfigurationResponse From(
         GatewayConfiguration entity,
         bool providerTypeEnabled,
-        CredentialSchema credentialSchema) =>
+        CredentialSchema credentialSchema,
+        GatewayHealthResponse? health = null) =>
         new()
         {
             Id = entity.Id,
@@ -54,6 +59,7 @@ public sealed class GatewayConfigurationResponse
             BaseUrl = StoredBaseUrl(entity),
             CreatedAt = entity.CreatedAt,
             UpdatedAt = entity.UpdatedAt,
+            Health = health ?? new GatewayHealthResponse(),
         };
 
     private static string? StoredBaseUrl(GatewayConfiguration entity) =>

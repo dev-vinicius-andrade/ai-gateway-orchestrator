@@ -6,6 +6,8 @@ import { ErrorState } from "../components/ErrorState";
 import { Spinner } from "../components/Spinner";
 import { StatusBadge, type StatusBadgeTone } from "../components/StatusBadge";
 import { dashboardContent as content } from "../features/dashboard/content";
+import { GatewayHealthPanel } from "../features/dashboard/GatewayHealthPanel";
+import { RecentActivityPanel } from "../features/dashboard/RecentActivityPanel";
 import "../features/dashboard/dashboard.css";
 import { useDashboard, useRoutingStatus } from "../features/dashboard/useDashboard";
 
@@ -22,6 +24,8 @@ export function statusTone(status: RoutingStatus): StatusBadgeTone {
     case "disabled":
       // Switched off on purpose: muted, not a fault.
       return "neutral";
+    case "down":
+      return "error";
   }
 }
 
@@ -68,7 +72,7 @@ function SummaryTiles({
   );
 }
 
-function GatewayCard({ config }: { config: GatewayConfiguration }) {
+function GatewayCard({ config, onRecovered }: { config: GatewayConfiguration; onRecovered: () => void }) {
   const status = useRoutingStatus(config.id);
 
   return (
@@ -90,6 +94,12 @@ function GatewayCard({ config }: { config: GatewayConfiguration }) {
           ) : null}
         </div>
       </div>
+      <GatewayHealthPanel
+        gatewayId={config.id}
+        gatewayName={config.name}
+        health={config.health}
+        onRecovered={onRecovered}
+      />
       <dl className="dashboard-card__meta">
         <div>
           <dt>{content.labels.priority}</dt>
@@ -167,9 +177,10 @@ export function DashboardPage() {
       />
       <ul className="dashboard__cards" aria-label={content.heading}>
         {orderedConfigs.map((config) => (
-          <GatewayCard key={config.id} config={config} />
+          <GatewayCard key={config.id} config={config} onRecovered={reload} />
         ))}
       </ul>
+      <RecentActivityPanel />
     </section>
   );
 }
