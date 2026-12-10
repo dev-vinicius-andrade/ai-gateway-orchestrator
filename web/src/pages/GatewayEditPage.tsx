@@ -7,6 +7,7 @@ import { ErrorState } from "../components/ErrorState";
 import { Spinner } from "../components/Spinner";
 import { GatewayForm, type GatewayFormPayload } from "../features/gateway-form/GatewayForm";
 import { gatewayFormContent as content } from "../features/gateway-form/content";
+import type { FetchModelCatalog } from "../features/gateway-form/useModelCatalog";
 import { useAsync } from "../hooks/useAsync";
 
 /**
@@ -24,6 +25,9 @@ function fetchGatewayModels(id: string, providerType: string): Promise<ModelInfo
 
 /** Module-level so the form's provider-type request runs once per mount. */
 const fetchProviderTypes = () => apiClient.fetchProviderTypes();
+
+/** Module-level so the form loads the catalog once per mount. */
+const fetchModelCatalog: FetchModelCatalog = (request) => apiClient.fetchModelCatalog(request);
 
 export function GatewayEditPage() {
   const navigate = useNavigate();
@@ -97,6 +101,7 @@ export function GatewayEditPage() {
           apiClient.previewModels(providerType, credentials, config.id, signal)
         }
         fetchProviderTypes={fetchProviderTypes}
+        fetchModelCatalog={fetchModelCatalog}
         onSubmit={handleSave}
         onCancel={() => navigate("/gateways")}
         submitting={saving}

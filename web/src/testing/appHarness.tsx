@@ -7,6 +7,7 @@ import type {
   CredentialField,
   Credentials,
   GatewayConfiguration,
+  ModelCatalog,
   ModelInfo,
   PromptResponse,
   RoutingHistoryEntry,
@@ -91,7 +92,21 @@ export interface StubOptions {
   enabledProblem?: unknown;
   /** When true, PATCH .../enabled rejects with a network-level TypeError. */
   rejectEnabled?: boolean;
+  /**
+   * Answers GET /api/models/catalog. A plain object is the 200 body; a
+   * function decides per call (it may return a pending promise). Default: a
+   * catalog with no groups.
+   */
+  modelCatalog?: ModelCatalog | Record<string, unknown> | ((call: CatalogCall) => Response | Promise<Response>);
 }
+
+export interface CatalogCall {
+  /** True when the request carried ?refresh=true. */
+  refresh: boolean;
+}
+
+/** The default GET /api/models/catalog body: nothing known yet. */
+export const EMPTY_MODEL_CATALOG = { groups: [], fetchedAt: "2026-06-01T12:00:00Z" };
 
 export interface PreviewCall {
   providerType: string;
@@ -399,6 +414,12 @@ export function installFetchStub(options: StubOptions = {}) {
 
     if (url.startsWith("/api/routing-history") && method === "GET") {
       return jsonResponse(200, options.routingHistory ?? []);
+    }
+
+    if ((url === "/api/models/catalog" || url.startsWith("/api/models/catalog?")) && method === "GET") {
+      const answer = options.modelCatalog;
+      if (typeof answer === "function") return answer({ refresh: url.endsWith("?refresh=true") });
+      return jsonResponse(200, answer ?? EMPTY_MODEL_CATALOG);
     }
 
     const previewMatch = url.match(/^\/api\/models\/([^/]+)\/preview$/);

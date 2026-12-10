@@ -1,9 +1,10 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { ModelInfo } from "../../api/types";
 import { installFetchStub, renderApp, type GatewayFixture } from "../../testing/appHarness";
+import { chooseModel, findModelOption, modelCombobox, queryModelOption } from "../../testing/modelCombobox";
 
 const providerModels: ModelInfo[] = [
   { id: "provider-a", name: "Provider A", supportsUltraMode: true },
@@ -32,7 +33,7 @@ function config(overrides: Partial<GatewayFixture> = {}): GatewayFixture {
 }
 
 function modelSelect() {
-  return screen.getByRole("combobox", { name: "Model" });
+  return modelCombobox();
 }
 
 afterEach(() => {
@@ -48,11 +49,11 @@ describe("edit form: per-gateway model list", () => {
     });
     renderApp("/gateways/gw-1/edit");
 
-    await screen.findByRole("option", { name: "Gateway Model A" });
+    await findModelOption("Gateway Model A");
     expect(modelSelect()).toHaveValue("model-a");
-    expect(screen.queryByRole("option", { name: "Provider A" })).not.toBeInTheDocument();
+    expect(queryModelOption("Provider A")).not.toBeInTheDocument();
     expect(api.requests("GET", "/api/gateway-configurations/gw-1/models")).toHaveLength(1);
-    expect(api.requests("GET", "/api/models/")).toHaveLength(0);
+    expect(api.requests("GET", "/api/models/anthropic-subscription")).toHaveLength(0);
   });
 
   it.each([502, 404])(
@@ -65,14 +66,14 @@ describe("edit form: per-gateway model list", () => {
       });
       renderApp("/gateways/gw-1/edit");
 
-      await screen.findByRole("option", { name: "Provider A" });
+      await findModelOption("Provider A");
       expect(modelSelect()).toHaveValue("provider-a");
       expect(api.requests("GET", "/api/gateway-configurations/gw-1/models")).toHaveLength(1);
       expect(api.requests("GET", "/api/models/anthropic-subscription")).toHaveLength(1);
     },
   );
 
-  it("falls back to manual entry when both model lists fail, keeping the saved model", async () => {
+  it("keeps the saved model in the input when both model lists fail", async () => {
     installFetchStub({
       initialConfigs: [config({ modelId: "claude-saved" })],
       modelsStatus: 502,
@@ -80,9 +81,9 @@ describe("edit form: per-gateway model list", () => {
     });
     renderApp("/gateways/gw-1/edit");
 
-    expect(await screen.findByRole("textbox", { name: "Model" })).toHaveValue("claude-saved");
-    // The gateway list's own error explains the manual entry.
-    expect(screen.getByText("Could not load models: Listing models for gateway gw-1 failed")).toBeInTheDocument();
+    expect(await screen.findByRole("combobox", { name: "Model" })).toHaveValue("claude-saved");
+    // The gateway list's own error explains why its list is missing.
+    expect(await screen.findByText("Could not load models: Listing models for gateway gw-1 failed")).toBeInTheDocument();
   });
 
   it("keeps the saved model selected when the gateway list does not include it, and saves it unchanged", async () => {
@@ -93,9 +94,8 @@ describe("edit form: per-gateway model list", () => {
     const user = userEvent.setup();
     renderApp("/gateways/gw-1/edit");
 
-    await screen.findByRole("option", { name: "Gateway Model A" });
+    await findModelOption("Gateway Model A");
     expect(modelSelect()).toHaveValue("legacy-model");
-    expect(within(modelSelect()).getByRole("option", { name: "legacy-model" })).toBeInTheDocument();
 
     await user.clear(screen.getByLabelText("Priority"));
     await user.type(screen.getByLabelText("Priority"), "3");
@@ -110,11 +110,11 @@ describe("edit form: per-gateway model list", () => {
     const user = userEvent.setup();
     renderApp("/gateways/gw-1/edit");
 
-    await screen.findByRole("option", { name: "Gateway Model A" });
+    await findModelOption("Gateway Model A");
     const toggle = screen.getByRole("checkbox", { name: "Ultra mode" });
     expect(toggle).toBeEnabled();
 
-    await user.selectOptions(modelSelect(), "model-b");
+    await chooseModel(user, "model-b");
     expect(toggle).toBeDisabled();
     expect(
       screen.getByText("The selected model does not support ultra mode."),
@@ -125,9 +125,9 @@ describe("edit form: per-gateway model list", () => {
     const api = installFetchStub({ models: providerModels, gatewayModels });
     renderApp("/gateways/new");
 
-    await screen.findByRole("option", { name: "Provider A" });
+    await findModelOption("Provider A");
     expect(api.requests("POST", "/api/models/anthropic-subscription/preview")).toHaveLength(1);
-    expect(api.requests("GET", "/api/models/")).toHaveLength(0);
+    expect(api.requests("GET", "/api/models/anthropic-subscription")).toHaveLength(0);
     expect(
       api.log.filter((entry) => entry.url.endsWith("/models") && entry.url.includes("gateway-configurations")),
     ).toHaveLength(0);
@@ -149,12 +149,12 @@ describe("edit form: per-gateway model list", () => {
     const user = userEvent.setup();
     renderApp("/gateways/gw-1/edit");
 
-    await screen.findByRole("option", { name: "Gateway Model A" });
+    await findModelOption("Gateway Model A");
     expect(screen.getByLabelText("baseUrl")).toHaveValue("https://old.example.test");
     expect(api.requests("POST", "/api/models/")).toHaveLength(0);
 
     await user.type(screen.getByLabelText("apiKey"), "sk-rotated");
-    await screen.findByRole("option", { name: "Fresh model" });
+    await findModelOption("Fresh model");
     const previews = api.requests("POST", "/api/models/api-key/preview");
     expect(previews).toHaveLength(1);
     expect(previews[0].body).toEqual({ credentials: { apiKey: "sk-rotated" }, gatewayId: "gw-1" });
@@ -176,7 +176,7 @@ describe("edit form: per-gateway model list", () => {
     const user = userEvent.setup();
     const { router } = renderApp("/gateways/gw-1/edit");
 
-    await screen.findByRole("option", { name: "Gateway Model A" });
+    await findModelOption("Gateway Model A");
     await user.click(screen.getByRole("button", { name: "Remove baseUrl" }));
     await user.click(screen.getByRole("button", { name: "Remove orgId" }));
     await user.click(screen.getByRole("button", { name: "Save gateway" }));

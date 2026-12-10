@@ -6,6 +6,7 @@ import { ApiError } from "../../api/client";
 import type { GatewayConfiguration, ModelInfo } from "../../api/types";
 import { renderInDataRouter } from "../../testing/renderInDataRouter";
 import { GatewayForm, type GatewayFormPayload } from "./GatewayForm";
+import { chooseModel, findModelOption, queryModelOption } from "../../testing/modelCombobox";
 
 
 const models: ModelInfo[] = [
@@ -52,7 +53,7 @@ function Harness(props: {
 }
 
 async function waitForModels() {
-  await screen.findByRole("option", { name: "Model A" });
+  await findModelOption("Model A");
 }
 
 describe("GatewayForm tester: credentials write-only guarantees", () => {
@@ -233,7 +234,7 @@ describe("GatewayForm tester: credentials write-only guarantees", () => {
 
     await waitForModels();
     await user.type(screen.getByLabelText("Name"), "Token only");
-    await user.selectOptions(screen.getByRole("combobox", { name: "Model" }), "model-a");
+    await chooseModel(user, "model-a");
     await user.type(screen.getByLabelText("oauthAccessToken"), "sk-ant-oat01-token");
     await user.click(screen.getByRole("button", { name: "Create gateway" }));
 
@@ -257,7 +258,7 @@ describe("GatewayForm tester: client validation", () => {
     await user.type(screen.getByLabelText("Name"), "Valid name");
     await user.clear(screen.getByLabelText("Priority"));
     await user.type(screen.getByLabelText("Priority"), priority);
-    await user.selectOptions(screen.getByRole("combobox", { name: "Model" }), "model-a");
+    await chooseModel(user, "model-a");
     await user.click(screen.getByRole("button", { name: "Create gateway" }));
 
     expect(await screen.findByText("Priority must be a whole number of 1 or greater.")).toBeInTheDocument();
@@ -290,7 +291,7 @@ describe("GatewayForm tester: client validation", () => {
     await user.clear(screen.getByLabelText("Priority"));
     await user.type(screen.getByLabelText("Priority"), "999999");
     await user.type(screen.getByLabelText("oauthAccessToken"), "tok");
-    await user.selectOptions(screen.getByRole("combobox", { name: "Model" }), "model-a");
+    await chooseModel(user, "model-a");
     await user.click(screen.getByRole("button", { name: "Create gateway" }));
 
     await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
@@ -305,7 +306,7 @@ describe("GatewayForm tester: client validation", () => {
     await waitForModels();
     await user.type(screen.getByLabelText("Name"), "   ");
     await user.type(screen.getByLabelText("oauthAccessToken"), "tok");
-    await user.selectOptions(screen.getByRole("combobox", { name: "Model" }), "model-a");
+    await chooseModel(user, "model-a");
     await user.click(screen.getByRole("button", { name: "Create gateway" }));
 
     expect(await screen.findByText("Name is required.")).toBeInTheDocument();
@@ -368,7 +369,7 @@ describe("GatewayForm tester: server error rendering", () => {
 });
 
 describe("GatewayForm tester: unknown stored modelId and ultra mode", () => {
-  it("keeps an unknown stored modelId as a selectable option and preserves ultraMode via the diff PUT", async () => {
+  it("keeps an unknown stored modelId in the input and preserves ultraMode via the diff PUT", async () => {
     const user = userEvent.setup();
     const onSubmit = vi.fn().mockResolvedValue(undefined);
     renderInDataRouter(
@@ -379,9 +380,10 @@ describe("GatewayForm tester: unknown stored modelId and ultra mode", () => {
       />,
     );
 
-    const select = await screen.findByRole("combobox", { name: "Model" });
-    expect(select).toHaveValue("legacy-model");
-    expect(screen.getByRole("option", { name: "legacy-model" })).toBeInTheDocument();
+    await waitForModels();
+    expect(screen.getByRole("combobox", { name: "Model" })).toHaveValue("legacy-model");
+    // Not in any list: the input keeps it as a custom ID.
+    expect(queryModelOption("legacy-model")).not.toBeInTheDocument();
 
     const toggle = screen.getByRole("checkbox", { name: "Ultra mode" });
     expect(toggle).toBeDisabled();
@@ -400,9 +402,9 @@ describe("GatewayForm tester: unknown stored modelId and ultra mode", () => {
 
     await waitForModels();
     expect(screen.getByRole("checkbox", { name: "Ultra mode" })).toBeDisabled();
-    await user.selectOptions(screen.getByRole("combobox", { name: "Model" }), "model-a");
+    await chooseModel(user, "model-a");
     expect(screen.getByRole("checkbox", { name: "Ultra mode" })).toBeEnabled();
-    await user.selectOptions(screen.getByRole("combobox", { name: "Model" }), "model-b");
+    await chooseModel(user, "model-b");
     expect(screen.getByRole("checkbox", { name: "Ultra mode" })).toBeDisabled();
   });
 });

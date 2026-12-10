@@ -5,6 +5,7 @@ import { apiClient, ApiError } from "../api/client";
 import { Spinner } from "../components/Spinner";
 import { GatewayForm, type GatewayFormPayload } from "../features/gateway-form/GatewayForm";
 import { gatewayFormContent as content } from "../features/gateway-form/content";
+import type { FetchModelCatalog } from "../features/gateway-form/useModelCatalog";
 import type { PreviewModels } from "../features/gateway-form/useModelList";
 import { nextDefaultPriority } from "../features/gateway-form/validation";
 import { useAsync } from "../hooks/useAsync";
@@ -16,6 +17,9 @@ export interface GatewayNewPageState {
 
 /** Module-level so the form's provider-type request runs once per mount. */
 const fetchProviderTypes = () => apiClient.fetchProviderTypes();
+
+/** Module-level so the form loads the catalog once per mount. */
+const fetchModelCatalog: FetchModelCatalog = (request) => apiClient.fetchModelCatalog(request);
 
 const previewModels: PreviewModels = (providerType, credentials, signal) =>
   apiClient.previewModels(providerType, credentials, undefined, signal);
@@ -82,6 +86,7 @@ export function GatewayNewPage() {
         initialPriority={defaultPriority}
         previewModels={previewModels}
         fetchProviderTypes={fetchProviderTypes}
+        fetchModelCatalog={fetchModelCatalog}
         onSubmit={handleSubmit}
         onCancel={() => navigate("/gateways")}
         submitting={saving}

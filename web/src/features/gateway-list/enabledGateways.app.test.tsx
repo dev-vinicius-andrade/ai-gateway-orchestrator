@@ -26,6 +26,8 @@ function gateway(id: string, name: string, priority: number, extra: Partial<Fixt
 
 const TYPE_OFF_NOTE =
   "anthropic-subscription is disabled in the server configuration (Gateways__EnabledProviderTypes). This gateway is not used even when enabled.";
+const TYPE_OFF_LOCKED_NOTE =
+  "anthropic-subscription is disabled in the server configuration (Gateways__EnabledProviderTypes). This gateway cannot be switched on until the server enables the type.";
 
 function rowOf(name: string): HTMLElement {
   return screen.getByRole("link", { name }).closest("li") as HTMLElement;
@@ -134,7 +136,7 @@ describe("gateway list: enable switch", () => {
     expect(switchFor("Alpha")).not.toBeChecked();
   });
 
-  it("warns when the server turns the provider type off, and the switch still works", async () => {
+  it("warns when the server turns the provider type off; an on gateway can be switched off, then locks", async () => {
     const user = userEvent.setup();
     const stub = installFetchStub({
       initialConfigs: [
@@ -147,16 +149,64 @@ describe("gateway list: enable switch", () => {
     expect(within(row).getByText("Type off on server")).toHaveClass("status-badge--warn");
     expect(within(row).getByText(TYPE_OFF_NOTE)).toBeInTheDocument();
     expect(row).not.toHaveClass("gateway-list__item--off");
+    expect(switchFor("Alpha")).toBeEnabled();
+    expect(switchFor("Alpha")).toHaveAccessibleDescription(TYPE_OFF_NOTE);
 
     await user.click(switchFor("Alpha"));
     await waitFor(() => expect(stub.store.get("a")?.enabled).toBe(false));
     expect(within(rowOf("Alpha")).getByText("Off")).toBeInTheDocument();
     expect(within(rowOf("Alpha")).getByText("Type off on server")).toBeInTheDocument();
+    await waitFor(() => expect(switchFor("Alpha")).toBeDisabled());
+    expect(switchFor("Alpha")).not.toBeChecked();
+    expect(switchFor("Alpha")).toHaveAccessibleDescription(TYPE_OFF_LOCKED_NOTE);
+    expect(stub.requests("PATCH")).toHaveLength(1);
+  });
+
+  it("locks the switch of an off gateway whose provider type the server turns off", async () => {
+    installFetchStub({
+      initialConfigs: [
+        gateway("a", "Alpha", 1, {
+          providerType: "anthropic-subscription",
+          providerTypeEnabled: false,
+          enabled: false,
+        }),
+        gateway("b", "Beta", 2, { enabled: false }),
+      ],
+    });
+    await openGatewayList();
+
+    expect(switchFor("Alpha")).toBeDisabled();
+    expect(switchFor("Alpha")).not.toBeChecked();
+    expect(within(rowOf("Alpha")).getByText(TYPE_OFF_LOCKED_NOTE)).toBeInTheDocument();
+    expect(switchFor("Alpha")).toHaveAccessibleDescription(TYPE_OFF_LOCKED_NOTE);
+    expect(switchFor("Beta")).toBeEnabled();
+    expect(switchFor("Beta")).not.toHaveAttribute("aria-describedby");
+  });
+
+  it("shows the server's ProblemDetails detail when it refuses to switch a gateway on", async () => {
+    const user = userEvent.setup();
+    installFetchStub({
+      initialConfigs: [gateway("a", "Alpha", 1, { enabled: false })],
+      enabledStatus: 400,
+      enabledProblem: {
+        status: 400,
+        title: "Invalid gateway configuration",
+        detail: "anthropic-api-key is disabled in the server configuration.",
+      },
+    });
+    await openGatewayList();
+
+    await user.click(switchFor("Alpha"));
+
+    expect(await within(rowOf("Alpha")).findByRole("alert")).toHaveTextContent(
+      "anthropic-api-key is disabled in the server configuration.",
+    );
+    expect(switchFor("Alpha")).not.toBeChecked();
   });
 });
 
 describe("new gateway form: server provider type flags", () => {
-  it("labels types the server turns off and creates the gateway enabled by default", async () => {
+  it("labels types the server turns off and creates their gateways switched off", async () => {
     const user = userEvent.setup();
     const stub = installFetchStub({
       providerTypes: [
@@ -171,7 +221,12 @@ describe("new gateway form: server provider type flags", () => {
       await screen.findByRole("option", { name: "anthropic-subscription (disabled on server)" }),
     ).toBeInTheDocument();
     expect(screen.getByRole("option", { name: "api-key" })).toBeInTheDocument();
-    expect(screen.getByRole("checkbox", { name: "Enabled" })).toBeChecked();
+    const enabled = screen.getByRole("checkbox", { name: "Enabled" });
+    expect(enabled).not.toBeChecked();
+    expect(enabled).toBeDisabled();
+    expect(enabled).toHaveAccessibleDescription(
+      "anthropic-subscription is disabled in the server configuration. The gateway is created switched off.",
+    );
 
     await user.type(screen.getByLabelText("Name"), "Sub");
     await user.type(await screen.findByLabelText("Model"), "claude-fable-5-2");
@@ -181,9 +236,32 @@ describe("new gateway form: server provider type flags", () => {
     await screen.findByText("Sub saved.");
     expect(stub.requests("POST", "/api/gateway-configurations")[0].body).toMatchObject({
       providerType: "anthropic-subscription",
-      enabled: true,
+      enabled: false,
     });
     expect(within(rowOf("Sub")).getByText("Type off on server")).toBeInTheDocument();
+    expect(switchFor("Sub")).toBeDisabled();
+  });
+
+  it("shows the server's ProblemDetails detail when it refuses the create", async () => {
+    const user = userEvent.setup();
+    installFetchStub({
+      postStatus: 400,
+      postProblem: {
+        status: 400,
+        title: "Invalid gateway configuration",
+        detail: "anthropic-subscription is disabled in the server configuration.",
+      },
+    });
+    renderApp("/gateways/new");
+
+    await user.type(await screen.findByLabelText("Name"), "Sub");
+    await user.type(await screen.findByLabelText("Model"), "claude-fable-5-2");
+    await user.type(screen.getByLabelText("oauthAccessToken"), "sk-ant-oat01-token");
+    await user.click(screen.getByRole("button", { name: "Create gateway" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "anthropic-subscription is disabled in the server configuration.",
+    );
   });
 
   it("shows plain type names when the provider types request fails", async () => {

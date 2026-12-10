@@ -9,6 +9,7 @@ import { Spinner } from "../components/Spinner";
 import { Toggle } from "../components/Toggle";
 import { ConfirmDeleteDialog } from "../features/gateway-list/ConfirmDeleteDialog";
 import { GatewayActivityBadges } from "../features/gateway-list/GatewayActivityBadges";
+import { isSwitchOnLocked } from "../features/gateway-list/activity";
 import { useEnabledSwitches } from "../features/gateway-list/useEnabledSwitches";
 import { gatewayListCopy } from "../features/gateway-list/copy";
 import { nextDefaultPriority } from "../features/gateway-form/validation";
@@ -252,6 +253,8 @@ export function GatewayListPage() {
         <ul className="gateway-list">
           {items.map((config, index) => {
             const enabledSwitch = switches.view(config);
+            const switchLocked = isSwitchOnLocked(config);
+            const typeOffNoteId = `gateway-${config.id}-type-off`;
             return (
               <li
                 key={config.id}
@@ -288,7 +291,8 @@ export function GatewayListPage() {
                     label={gatewayListCopy.enabledLabel}
                     accessibleName={gatewayListCopy.enabledAccessibleName(config.name)}
                     checked={enabledSwitch.checked}
-                    disabled={busy || enabledSwitch.pending}
+                    disabled={busy || enabledSwitch.pending || switchLocked}
+                    describedBy={config.providerTypeEnabled ? undefined : typeOffNoteId}
                     onChange={(enabled) => void switches.toggle(config, enabled)}
                   />
                   <button
@@ -332,7 +336,11 @@ export function GatewayListPage() {
                   </button>
                 </div>
                 {config.providerTypeEnabled ? null : (
-                  <p className="gateway-list__note">{gatewayListCopy.typeOffNote(config.providerType)}</p>
+                  <p id={typeOffNoteId} className="gateway-list__note">
+                    {switchLocked
+                      ? gatewayListCopy.typeOffLockedNote(config.providerType)
+                      : gatewayListCopy.typeOffNote(config.providerType)}
+                  </p>
                 )}
                 {enabledSwitch.error ? (
                   <p className="gateway-list__note gateway-list__note--error" role="alert">

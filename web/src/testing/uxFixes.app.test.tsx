@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ModelInfo } from "../api/types";
 import { GatewayListPage } from "../pages/GatewayListPage";
 import { installFetchStub, renderApp, type GatewayFixture } from "./appHarness";
+import { chooseModel, findModelOption, modelCombobox } from "./modelCombobox";
 
 const models: ModelInfo[] = [
   { id: "model-a", name: "Model A", supportsUltraMode: true },
@@ -38,9 +39,9 @@ function threeGateways(): GatewayFixture[] {
 }
 
 async function fillCreateForm(user: ReturnType<typeof userEvent.setup>, name: string) {
-  await screen.findByRole("option", { name: "Model A" });
+  await findModelOption("Model A");
   await user.type(screen.getByLabelText("Name"), name);
-  await user.selectOptions(screen.getByRole("combobox", { name: "Model" }), "model-a");
+  await chooseModel(user, "model-a");
   await user.type(screen.getByLabelText("oauthAccessToken"), "sk-ant-oat01-token");
 }
 
@@ -82,7 +83,7 @@ describe("double submit guard (same tick)", () => {
   it("sends one PUT when Save gateway is clicked twice in the same tick", async () => {
     const api = installFetchStub({ initialConfigs: [config()], models });
     renderApp("/gateways/gw-1/edit");
-    await screen.findByRole("option", { name: "Model A" });
+    await findModelOption("Model A");
 
     api.hangNextRequest();
     const save = screen.getByRole("button", { name: "Save gateway" });
@@ -258,7 +259,7 @@ describe("gateway form: field errors", () => {
     installFetchStub({ models });
     const user = userEvent.setup();
     renderApp("/gateways/new");
-    await screen.findByRole("option", { name: "Model A" });
+    await findModelOption("Model A");
 
     await user.clear(screen.getByLabelText("Priority"));
     await user.click(screen.getByRole("button", { name: "Create gateway" }));
@@ -272,7 +273,7 @@ describe("gateway form: field errors", () => {
     expect(priority).toHaveAttribute("aria-invalid", "true");
     expect(priority).toHaveAccessibleDescription("Priority must be a whole number of 1 or greater.");
 
-    const model = screen.getByRole("combobox", { name: "Model" });
+    const model = modelCombobox();
     expect(model).toHaveAttribute("aria-invalid", "true");
     expect(model).toHaveAccessibleDescription("Model is required.");
   });
@@ -291,7 +292,7 @@ describe("gateway form: provider-specific credential rows", () => {
   it("shows the anthropic-subscription credential field from the server schema", async () => {
     installFetchStub({ models });
     renderApp("/gateways/new");
-    await screen.findByRole("option", { name: "Model A" });
+    await findModelOption("Model A");
 
     const token = screen.getByLabelText("oauthAccessToken");
     expect(token).toHaveAttribute("type", "password");
@@ -304,7 +305,7 @@ describe("gateway form: provider-specific credential rows", () => {
     installFetchStub({ models: [] });
     const user = userEvent.setup();
     renderApp("/gateways/new");
-    await screen.findByRole("textbox", { name: "Model" });
+    await screen.findByRole("combobox", { name: "Model" });
 
     await user.selectOptions(screen.getByLabelText("Provider type"), "anthropic-api-key");
     expect(screen.getByLabelText("apiKey")).toHaveAttribute("type", "password");
@@ -316,24 +317,23 @@ describe("gateway form: provider-specific credential rows", () => {
     const api = installFetchStub({ models: [] });
     const user = userEvent.setup();
     renderApp("/gateways/new");
-    await screen.findByRole("textbox", { name: "Model" });
+    await screen.findByRole("combobox", { name: "Model" });
 
     await user.selectOptions(screen.getByLabelText("Provider type"), "api-key");
     expect(screen.getByText("Fill in baseUrl and apiKey to load the model list.")).toBeInTheDocument();
-    expect(screen.getByRole("textbox", { name: "Model" })).toHaveAttribute("placeholder", "e.g. gpt-4o-mini");
+    expect(modelCombobox()).toHaveAttribute("placeholder", "e.g. gpt-4o-mini");
 
     await user.type(screen.getByLabelText("Name"), "OpenAI");
-    await user.type(screen.getByRole("textbox", { name: "Model" }), "gpt-4o-mini");
+    await user.type(modelCombobox(), "gpt-4o-mini");
     await user.type(screen.getByLabelText("baseUrl"), "https://api.openai.com");
     await user.type(screen.getByLabelText("apiKey"), "sk-secret");
     await user.click(screen.getByRole("button", { name: "Add credential" }));
     await user.type(screen.getByLabelText("Key"), "token");
     await user.type(screen.getByLabelText("Value"), "secret");
     expect(screen.getByText("api-key does not use token. It will still be saved.")).toBeInTheDocument();
-    // The preview answered with an empty list: manual entry stays.
-    expect(
-      await screen.findByText("No model list available — enter the model ID manually (e.g. gpt-4o-mini)."),
-    ).toBeInTheDocument();
+    // The preview answered with an empty list: the typed ID stays.
+    await waitFor(() => expect(api.requests("POST", "/api/models/api-key/preview")).toHaveLength(1));
+    expect(modelCombobox()).toHaveValue("gpt-4o-mini");
 
     await user.click(screen.getByRole("button", { name: "Create gateway" }));
     await waitFor(() => expect(api.requests("POST", "/api/gateway-configurations")).toHaveLength(1));
@@ -348,7 +348,7 @@ describe("gateway form: credential rows focus and names", () => {
     installFetchStub({ models });
     const user = userEvent.setup();
     renderApp("/gateways/new");
-    await screen.findByRole("option", { name: "Model A" });
+    await findModelOption("Model A");
 
     expect(screen.queryByLabelText("Key")).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Add credential" }));
@@ -378,7 +378,7 @@ describe("unsaved changes", () => {
     installFetchStub({ models });
     const user = userEvent.setup();
     const { unmount } = renderApp("/gateways/new");
-    await screen.findByRole("option", { name: "Model A" });
+    await findModelOption("Model A");
 
     expect(beforeUnloadPrevented()).toBe(false);
     await user.type(screen.getByLabelText("Name"), "Draft");
@@ -411,7 +411,7 @@ describe("unknown provider types from older rows", () => {
     await user.click(screen.getByRole("link", { name: "Legacy" }));
 
     expect(await screen.findByLabelText("Provider type")).toHaveDisplayValue("openai-legacy");
-    await screen.findByRole("textbox", { name: "Model" });
+    await screen.findByRole("combobox", { name: "Model" });
     await user.clear(screen.getByLabelText("Name"));
     await user.type(screen.getByLabelText("Name"), "Legacy renamed");
     await user.click(screen.getByRole("button", { name: "Save gateway" }));

@@ -39,6 +39,8 @@ export const gatewayListCopy = {
   typeOffBadge: "Type off on server",
   typeOffNote: (providerType: string) =>
     `${providerType} is disabled in the server configuration (Gateways__EnabledProviderTypes). This gateway is not used even when enabled.`,
+  typeOffLockedNote: (providerType: string) =>
+    `${providerType} is disabled in the server configuration (Gateways__EnabledProviderTypes). This gateway cannot be switched on until the server enables the type.`,
   reorderFailed: "Reorder failed — the previous order is restored.",
   retryReorderLabel: "Retry reorder",
 } as const;

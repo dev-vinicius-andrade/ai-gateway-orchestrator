@@ -12,17 +12,20 @@ namespace AiGatewayOrchestrator.Application.Services;
 public sealed class GatewayConfigurationApplicationService(
     IGatewayConfigurationRepository repository,
     IEnumerable<IGatewayProvider> providers,
-    IProviderTypePolicy providerTypePolicy) : IGatewayConfigurationApplicationService
+    IProviderTypePolicy providerTypePolicy,
+    IModelCatalogCache modelCatalogCache) : IGatewayConfigurationApplicationService
 {
     private static readonly IReadOnlyDictionary<string, string> NoCredentials = new Dictionary<string, string>();
     public async Task<GatewayConfigurationResponse> CreateAsync(
         CreateGatewayConfigurationRequest request,
         CancellationToken cancellationToken = default)
     {
-        var configuration = MapToEntity(request);
+        EnsureCanBeEnabled(request.ProviderType, currentlyEnabled: false, requestedEnabled: request.Enabled);
+        var configuration = MapToEntity(request, enabledByDefault: providerTypePolicy.IsEnabled(request.ProviderType));
         EnsureProviderSupported(configuration.ProviderType);
         EnsureRequiredCredentials(configuration);
         var saved = await repository.AddAsync(configuration, cancellationToken);
+        modelCatalogCache.Invalidate();
         return ToResponse(saved);
     }
 
@@ -44,22 +47,29 @@ public sealed class GatewayConfigurationApplicationService(
         CancellationToken cancellationToken = default)
     {
         var configuration = await FetchOrThrowAsync(id, cancellationToken);
+        EnsureCanBeEnabled(configuration.ProviderType, configuration.Enabled, request.Enabled);
         ApplyUpdates(configuration, request);
         EnsureRequiredCredentials(configuration);
         await repository.UpdateAsync(configuration, cancellationToken);
+        modelCatalogCache.Invalidate();
         return ToResponse(configuration);
     }
 
     public async Task<GatewayConfigurationResponse> SetEnabledAsync(Guid id, bool enabled, CancellationToken cancellationToken = default)
     {
         var configuration = await FetchOrThrowAsync(id, cancellationToken);
+        EnsureCanBeEnabled(configuration.ProviderType, configuration.Enabled, enabled);
         ApplyEnabled(configuration, enabled);
         await repository.UpdateAsync(configuration, cancellationToken);
+        modelCatalogCache.Invalidate();
         return ToResponse(configuration);
     }
 
-    public Task DeleteAsync(Guid id, CancellationToken cancellationToken = default) =>
-        repository.DeleteAsync(id, cancellationToken);
+    public async Task DeleteAsync(Guid id, CancellationToken cancellationToken = default)
+    {
+        await repository.DeleteAsync(id, cancellationToken);
+        modelCatalogCache.Invalidate();
+    }
 
     public async Task<IReadOnlyList<ModelInfoResponse>> ListModelsAsync(
         string providerType,
@@ -185,7 +195,9 @@ public sealed class GatewayConfigurationApplicationService(
             .Where(entry => entry.Key is ApiKeyProviderType.BaseUrlCredential or ApiKeyProviderType.ApiKeyCredential)
             .ToDictionary(entry => entry.Key, entry => entry.Value);
 
-    private static GatewayConfiguration MapToEntity(CreateGatewayConfigurationRequest request) =>
+    // A gateway whose provider type the server configuration disables starts off unless the
+    // request says otherwise (and turning it on is refused by EnsureCanBeEnabled).
+    private static GatewayConfiguration MapToEntity(CreateGatewayConfigurationRequest request, bool enabledByDefault) =>
         GatewayConfiguration.Create(
             request.Name,
             request.ProviderType,
@@ -194,7 +206,17 @@ public sealed class GatewayConfigurationApplicationService(
             EffortLevel.From(request.EffortLevel),
             request.UltraMode,
             request.Credentials,
-            request.Enabled ?? true);
+            request.Enabled ?? enabledByDefault);
+
+    // Switching a gateway on is refused while its provider type is disabled in the server
+    // configuration; switching off, and keeping an already-on gateway on, are always allowed.
+    private void EnsureCanBeEnabled(string providerType, bool currentlyEnabled, bool? requestedEnabled)
+    {
+        if (requestedEnabled is not true || currentlyEnabled || providerTypePolicy.IsEnabled(providerType))
+            return;
+
+        throw InvalidGatewayConfigurationException.ProviderTypeDisabled(providerType);
+    }
 
     private GatewayConfigurationResponse ToResponse(GatewayConfiguration configuration) =>
         GatewayConfigurationResponse.From(

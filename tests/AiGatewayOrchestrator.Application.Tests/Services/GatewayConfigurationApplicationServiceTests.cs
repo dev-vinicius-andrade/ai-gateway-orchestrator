@@ -1,4 +1,5 @@
 using AiGatewayOrchestrator.Application.DTOs;
+using AiGatewayOrchestrator.Application.Interfaces;
 using AiGatewayOrchestrator.Application.Services;
 using AiGatewayOrchestrator.Domain.Entities;
 using AiGatewayOrchestrator.Domain.Exceptions;
@@ -18,7 +19,7 @@ public sealed class GatewayConfigurationApplicationServiceTests
     private string? _enabledProviderTypes;
 
     private GatewayConfigurationApplicationService CreateSut() =>
-        new(_repository, _providers, TestProviderTypePolicies.Create(_enabledProviderTypes, _providers));
+        new(_repository, _providers, TestProviderTypePolicies.Create(_enabledProviderTypes, _providers), Substitute.For<IModelCatalogCache>());
 
     private IGatewayProvider AddProvider(string providerType)
     {
@@ -455,7 +456,7 @@ public sealed class GatewayConfigurationApplicationServiceTests
     }
 
     [Fact]
-    public async Task CreateAsync_ProviderTypeDisabledInServerConfiguration_IsStillCreatedAndReported()
+    public async Task CreateAsync_ProviderTypeDisabledInServerConfiguration_IsCreatedSwitchedOffAndReported()
     {
         AddProvider("openai");
         AddProvider("api-key");
@@ -464,8 +465,76 @@ public sealed class GatewayConfigurationApplicationServiceTests
 
         var result = await CreateSut().CreateAsync(ValidCreateRequest());
 
-        Assert.True(result.Enabled);
+        Assert.False(result.Enabled);
         Assert.False(result.ProviderTypeEnabled);
+    }
+
+    [Fact]
+    public async Task CreateAsync_EnabledTrueForProviderTypeDisabledInServerConfiguration_IsRefused()
+    {
+        AddProvider("openai");
+        _enabledProviderTypes = "api-key";
+        var request = ValidCreateRequest();
+        request.Enabled = true;
+
+        var error = await Assert.ThrowsAsync<InvalidGatewayConfigurationException>(() => CreateSut().CreateAsync(request));
+
+        Assert.Contains("'openai' is disabled in the server configuration", error.Message);
+        await _repository.DidNotReceiveWithAnyArgs().AddAsync(default!, default);
+    }
+
+    [Fact]
+    public async Task SetEnabledAsync_TurningOnAGatewayOfADisabledProviderType_IsRefused()
+    {
+        _enabledProviderTypes = "api-key";
+        var entity = StoreEntity("anthropic-subscription");
+        entity.Disable();
+
+        await Assert.ThrowsAsync<InvalidGatewayConfigurationException>(() => CreateSut().SetEnabledAsync(entity.Id, true));
+
+        Assert.False(entity.Enabled);
+        await _repository.DidNotReceiveWithAnyArgs().UpdateAsync(default!, default);
+    }
+
+    [Fact]
+    public async Task UpdateAsync_TurningOnAGatewayOfADisabledProviderType_IsRefused()
+    {
+        _enabledProviderTypes = "api-key";
+        var entity = StoreEntity("anthropic-subscription");
+        entity.Disable();
+
+        await Assert.ThrowsAsync<InvalidGatewayConfigurationException>(
+            () => CreateSut().UpdateAsync(entity.Id, new UpdateGatewayConfigurationRequest { Enabled = true }));
+
+        await _repository.DidNotReceiveWithAnyArgs().UpdateAsync(default!, default);
+    }
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task SetEnabledAsync_DisabledProviderType_AllowsTurningOffAndKeepingOn(bool stored, bool requested)
+    {
+        _enabledProviderTypes = "api-key";
+        var entity = StoreEntity("anthropic-subscription");
+        if (!stored)
+            entity.Disable();
+
+        var result = await CreateSut().SetEnabledAsync(entity.Id, requested);
+
+        Assert.Equal(requested, result.Enabled);
+    }
+
+    [Fact]
+    public async Task UpdateAsync_DisabledProviderType_OtherChangesStillSave()
+    {
+        _enabledProviderTypes = "api-key";
+        var entity = StoreEntity("anthropic-subscription");
+        entity.Disable();
+
+        var result = await CreateSut().UpdateAsync(entity.Id, new UpdateGatewayConfigurationRequest { Name = "renamed", Enabled = false });
+
+        Assert.Equal("renamed", result.Name);
+        Assert.False(result.Enabled);
     }
 
     [Fact]
@@ -546,7 +615,7 @@ public sealed class GatewayConfigurationApplicationServiceTests
     }
 
     [Fact]
-    public async Task CreateClaudeCodeCopyAsync_ReturnsAnEnabledCopyWithTheProviderTypeFlag()
+    public async Task CreateClaudeCodeCopyAsync_CopyTypeDisabledOnServer_ReturnsASwitchedOffCopy()
     {
         AddProvider("anthropic-api-key");
         _enabledProviderTypes = "api-key";
@@ -556,7 +625,21 @@ public sealed class GatewayConfigurationApplicationServiceTests
 
         var response = await CreateSut().CreateClaudeCodeCopyAsync(source.Id);
 
-        Assert.True(response.Enabled);
+        Assert.False(response.Enabled);
         Assert.False(response.ProviderTypeEnabled);
+    }
+
+    [Fact]
+    public async Task CreateClaudeCodeCopyAsync_CopyTypeEnabledOnServer_ReturnsAnEnabledCopy()
+    {
+        AddProvider("anthropic-api-key");
+        var source = StoreApiKeyGateway();
+        StoreAllPriorities(1);
+        CaptureAdds();
+
+        var response = await CreateSut().CreateClaudeCodeCopyAsync(source.Id);
+
+        Assert.True(response.Enabled);
+        Assert.True(response.ProviderTypeEnabled);
     }
 }

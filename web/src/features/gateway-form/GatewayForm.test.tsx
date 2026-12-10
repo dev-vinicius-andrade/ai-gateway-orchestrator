@@ -8,6 +8,7 @@ import { ApiError } from "../../api/client";
 import type { Credentials, GatewayConfiguration, ModelInfo, ProviderTypeInfo } from "../../api/types";
 import { renderInDataRouter } from "../../testing/renderInDataRouter";
 import { GatewayForm, type GatewayFormPayload } from "./GatewayForm";
+import { chooseModel, findModelOption } from "../../testing/modelCombobox";
 
 const previewMock = vi.fn<(providerType: string, credentials: Credentials) => Promise<ModelInfo[]>>();
 const storedModelsMock = vi.fn<(providerType: string) => Promise<ModelInfo[]>>();
@@ -72,7 +73,7 @@ function Harness(props: {
 }
 
 async function waitForModels() {
-  await screen.findByRole("option", { name: "Model A" });
+  await findModelOption("Model A");
 }
 
 async function fillValidCreateForm(user: ReturnType<typeof userEvent.setup>) {
@@ -80,7 +81,7 @@ async function fillValidCreateForm(user: ReturnType<typeof userEvent.setup>) {
   await user.type(screen.getByLabelText("Name"), "My gateway");
   await user.type(screen.getByLabelText("oauthAccessToken"), "sk-ant-oat01-token");
   await user.type(screen.getByLabelText("Priority"), "3");
-  await user.selectOptions(screen.getByRole("combobox", { name: "Model" }), "model-a");
+  await chooseModel(user, "model-a");
 }
 
 describe("GatewayForm (create)", () => {
@@ -93,7 +94,7 @@ describe("GatewayForm (create)", () => {
     await user.type(screen.getByLabelText("Name"), "My gateway");
     await user.clear(screen.getByLabelText("Priority"));
     await user.type(screen.getByLabelText("Priority"), "3");
-    await user.selectOptions(screen.getByRole("combobox", { name: "Model" }), "model-a");
+    await chooseModel(user, "model-a");
     await user.selectOptions(screen.getByLabelText("Provider type"), "api-key");
     await user.type(screen.getByLabelText("baseUrl"), "https://api.example.test");
     await user.type(screen.getByLabelText("apiKey"), "secret");
@@ -151,6 +152,43 @@ describe("GatewayForm (create)", () => {
     expect(screen.getByLabelText("Provider type")).toHaveValue("anthropic-subscription");
   });
 
+  it("forces Enabled off for a type the server turns off and restores it for an enabled type", async () => {
+    const user = userEvent.setup();
+    const onSubmit = vi.fn().mockResolvedValue(undefined);
+    renderInDataRouter(
+      <GatewayForm
+        previewModels={(type, credentials) => previewMock(type, credentials)}
+        fetchProviderTypes={providerTypesDisablingSubscription}
+        onSubmit={onSubmit}
+        onCancel={noop}
+      />,
+    );
+
+    await screen.findByRole("option", { name: "anthropic-subscription (disabled on server)" });
+    const enabled = screen.getByRole("checkbox", { name: "Enabled" });
+    expect(enabled).not.toBeChecked();
+    expect(enabled).toBeDisabled();
+    expect(enabled).toHaveAccessibleDescription(
+      "anthropic-subscription is disabled in the server configuration. The gateway is created switched off.",
+    );
+
+    await user.selectOptions(screen.getByLabelText("Provider type"), "anthropic-api-key");
+    expect(enabled).toBeChecked();
+    expect(enabled).toBeEnabled();
+    expect(enabled).not.toHaveAttribute("aria-describedby");
+    expect(screen.queryByText(/is disabled in the server configuration/)).not.toBeInTheDocument();
+
+    await user.selectOptions(screen.getByLabelText("Provider type"), "anthropic-subscription");
+    await fillValidCreateForm(user);
+    await user.click(screen.getByRole("button", { name: "Create gateway" }));
+
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
+    expect(onSubmit.mock.calls[0][0].request).toMatchObject({
+      providerType: "anthropic-subscription",
+      enabled: false,
+    });
+  });
+
   it("shows plain provider type names when the provider types request fails", async () => {
     const fetchProviderTypes = vi.fn().mockRejectedValue(new TypeError("Failed to fetch"));
     renderInDataRouter(
@@ -185,7 +223,7 @@ describe("GatewayForm (create)", () => {
     renderInDataRouter(<Harness onSubmit={vi.fn()} />);
 
     await waitForModels();
-    await user.selectOptions(screen.getByRole("combobox", { name: "Model" }), "model-b");
+    await chooseModel(user, "model-b");
 
     const toggle = screen.getByRole("checkbox", { name: "Ultra mode" });
     expect(toggle).toBeDisabled();
@@ -278,6 +316,66 @@ describe("GatewayForm (edit)", () => {
     expect(
       screen.getByRole("option", { name: "anthropic-subscription (disabled on server)" }),
     ).toBeInTheDocument();
+  });
+
+  it("locks Enabled off for a stored-off gateway whose type the server turns off", async () => {
+    const user = userEvent.setup();
+    const onSubmit = vi.fn().mockResolvedValue(undefined);
+    renderInDataRouter(
+      <Harness config={{ ...config, enabled: false, providerTypeEnabled: false }} onSubmit={onSubmit} />,
+    );
+
+    await waitForModels();
+    const enabled = screen.getByRole("checkbox", { name: "Enabled" });
+    expect(enabled).not.toBeChecked();
+    expect(enabled).toBeDisabled();
+    expect(enabled).toHaveAccessibleDescription(
+      "anthropic-subscription is disabled in the server configuration. This gateway cannot be switched on until the server enables the type.",
+    );
+
+    await user.clear(screen.getByLabelText("Priority"));
+    await user.type(screen.getByLabelText("Priority"), "4");
+    await user.click(screen.getByRole("button", { name: "Save gateway" }));
+
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
+    expect(onSubmit).toHaveBeenCalledWith({ kind: "update", request: { priority: 4 } });
+  });
+
+  it("lets a stored-on gateway of a type the server turns off be switched off", async () => {
+    const user = userEvent.setup();
+    const onSubmit = vi.fn().mockResolvedValue(undefined);
+    renderInDataRouter(<Harness config={{ ...config, providerTypeEnabled: false }} onSubmit={onSubmit} />);
+
+    await waitForModels();
+    const enabled = screen.getByRole("checkbox", { name: "Enabled" });
+    expect(enabled).toBeChecked();
+    expect(enabled).toBeEnabled();
+    expect(enabled).toHaveAccessibleDescription(/anthropic-subscription is disabled in the server configuration/);
+
+    await user.click(enabled);
+    await user.click(screen.getByRole("button", { name: "Save gateway" }));
+
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
+    expect(onSubmit).toHaveBeenCalledWith({ kind: "update", request: { enabled: false } });
+  });
+
+  it("shows the server's ProblemDetails detail when it refuses to switch the gateway on", async () => {
+    const user = userEvent.setup();
+    const onSubmit = vi.fn().mockRejectedValue(
+      new ApiError(400, {
+        title: "Invalid gateway configuration",
+        detail: "anthropic-subscription is disabled in the server configuration.",
+      }),
+    );
+    renderInDataRouter(<Harness config={{ ...config, enabled: false }} onSubmit={onSubmit} />);
+
+    await waitForModels();
+    await user.click(screen.getByRole("checkbox", { name: "Enabled" }));
+    await user.click(screen.getByRole("button", { name: "Save gateway" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "anthropic-subscription is disabled in the server configuration.",
+    );
   });
 
   it("includes credentials in the update only when new values were entered", async () => {

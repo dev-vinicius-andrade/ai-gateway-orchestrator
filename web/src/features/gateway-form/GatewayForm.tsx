@@ -5,13 +5,15 @@ import type { CreateGatewayConfigurationRequest, EffortLevel, GatewayConfigurati
 import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { CredentialsEditor } from "../../components/CredentialsEditor";
 import { Field, fieldDescriptionId } from "../../components/Field";
-import { ModelSelector } from "../../components/ModelSelector";
 import { Toggle } from "../../components/Toggle";
 import { useGatewayForm } from "../../hooks/useGatewayForm";
 import { useUnsavedChangesWarning } from "../../hooks/useUnsavedChangesWarning";
 import { CredentialFields } from "./CredentialFields";
 import { missingRequiredKeys, typedSchemaCredentials } from "./credentialSchema";
 import { gatewayFormContent as content } from "./content";
+import { ModelCombobox } from "./ModelCombobox";
+import { modelOptionGroups, ultraModeAvailable } from "./modelOptions";
+import { useModelCatalog, type FetchModelCatalog, type ModelCatalogState } from "./useModelCatalog";
 import { useModelList, type ModelListState, type PreviewModels } from "./useModelList";
 import { useProviderTypes } from "./useProviderTypes";
 import { EFFORT_LEVELS, PROVIDER_TYPES, credentialRowsError, makeInitialValues, prefilledCredentials, valuesFromConfig, type GatewayFormErrors } from "./validation";
@@ -47,6 +49,12 @@ export interface GatewayFormProps {
    * type names and the built-in schema. Keep it stable.
    */
   fetchProviderTypes?: () => Promise<ProviderTypeInfo[]>;
+  /**
+   * Loads the model catalog of every saved gateway (suggestions only; saving
+   * never depends on it). Absent: only the credentials' list is suggested.
+   * Keep it stable.
+   */
+  fetchModelCatalog?: FetchModelCatalog;
 }
 
 function serverFieldError(problem: ProblemDetails | undefined, field: string): string | undefined {
@@ -68,6 +76,29 @@ function providerOptionLabel(type: string, disabledOnServer: boolean): string {
   return disabledOnServer ? content.providerTypeDisabledOnServer(type) : type;
 }
 
+/**
+ * How the Enabled switch is held while the provider type is off on the
+ * server (the server refuses to switch such a gateway on):
+ * "created-off": create form, forced off; "locked": stored off, stays off;
+ * "off-only": stored on, may only be switched off.
+ */
+type EnabledSwitchLock = "none" | "created-off" | "locked" | "off-only";
+
+function enabledSwitchLock(config: GatewayConfiguration | undefined, typeOffOnServer: boolean): EnabledSwitchLock {
+  if (!typeOffOnServer) return "none";
+  if (config === undefined) return "created-off";
+  return config.enabled ? "off-only" : "locked";
+}
+
+function enabledLockNote(lock: EnabledSwitchLock, providerType: string): string | undefined {
+  if (lock === "created-off") return content.enabledTypeOffCreateNote(providerType);
+  if (lock === "locked") return content.enabledTypeOffLockedNote(providerType);
+  if (lock === "off-only") return content.enabledTypeOffOnNote(providerType);
+  return undefined;
+}
+
+const ENABLED_NOTE_ID = "enabled-type-off-note";
+
 function hasServerFieldErrors(problem: ProblemDetails): boolean {
   return Object.keys(problem.errors ?? {}).length > 0;
 }
@@ -78,14 +109,18 @@ function requiredCredentialErrors(missing: readonly string[]): Record<string, st
   return Object.fromEntries(missing.map((key) => [key, content.validation.credentialRequired(key)]));
 }
 
-/** Hint under the model control, or undefined when a list is shown. */
-function modelHintFor(state: ModelListState, manualEntry: boolean, example: string | undefined): string | undefined {
+/** Hint under the model control about the credentials' list, if any. */
+function modelHintFor(state: ModelListState): string | undefined {
   if (state.status === "needs-credentials") return content.modelNeedsCredentialsHint(state.missing);
   if (state.status === "failed") return content.modelLoadFailedHint(state.detail);
-  return manualEntry ? content.modelManualHint(example) : undefined;
+  return undefined;
 }
 
-export function GatewayForm({ config, fetchModels, previewModels, onSubmit, onCancel, submitting, formError, initialPriority, fetchProviderTypes }: GatewayFormProps) {
+function catalogNotice(state: ModelCatalogState): string | undefined {
+  return state.status === "failed" ? content.modelGroupError(state.detail) : undefined;
+}
+
+export function GatewayForm({ config, fetchModels, previewModels, onSubmit, onCancel, submitting, formError, initialPriority, fetchProviderTypes, fetchModelCatalog }: GatewayFormProps) {
   const [initialValues] = useState(() => (config ? valuesFromConfig(config) : makeInitialValues(initialPriority)));
   const form = useGatewayForm(initialValues, { providerLocked: config !== undefined });
   const providerTypes = useProviderTypes(fetchProviderTypes);
@@ -98,7 +133,7 @@ export function GatewayForm({ config, fetchModels, previewModels, onSubmit, onCa
     config ? prefilledCredentials(config) : undefined,
     form.values.removeCredentialKeys,
   );
-  // GatewayForm owns the fetch; ModelSelector renders from the shared list.
+  // GatewayForm owns the fetches; ModelCombobox renders from the shared lists.
   const modelList = useModelList({
     providerType: form.values.providerType,
     fields: credentialFields,
@@ -109,6 +144,8 @@ export function GatewayForm({ config, fetchModels, previewModels, onSubmit, onCa
   });
   const models = modelList.status === "ready" ? modelList.models : [];
   const modelsLoading = modelList.status === "loading";
+  const catalog = useModelCatalog(fetchModelCatalog);
+  const modelGroups = modelOptionGroups(models, catalog.state);
   const [credentialErrors, setCredentialErrors] = useState<Record<string, string>>({});
   const [problem, setProblem] = useState<ProblemDetails>({});
   const [actionError, setActionError] = useState<string | undefined>();
@@ -139,12 +176,12 @@ export function GatewayForm({ config, fetchModels, previewModels, onSubmit, onCa
     duplicateKeys: duplicateCredentialKeys,
   });
 
-  const supportsUltra = models.some(
-    (model) => model.id === form.values.modelId && model.supportsUltraMode,
-  );
-  // With a non-empty model list the selected model gates the toggle;
-  // manual entry (no list) leaves it free.
-  const ultraEnabled = models.length === 0 || supportsUltra;
+  const ultraEnabled = ultraModeAvailable(form.values.modelId, modelGroups, models);
+  const typeOffOnServer = config ? !config.providerTypeEnabled : providerTypes.disabled.has(form.values.providerType);
+  const enabledLock = enabledSwitchLock(config, typeOffOnServer);
+  const enabledNote = enabledLockNote(enabledLock, form.values.providerType);
+  // Derived, not stored: picking an enabled type again restores the switch.
+  const enabledChecked = enabledLock === "created-off" ? false : form.values.enabled;
 
   const handleIncompleteCountChange = useCallback((count: number) => {
     setIncompleteCredentialRows(count);
@@ -204,7 +241,7 @@ export function GatewayForm({ config, fetchModels, previewModels, onSubmit, onCa
       await onSubmit(
         config
           ? { kind: "update", request: form.updateRequest(config, schemaKeys) }
-          : { kind: "create", request: form.createRequest(schemaKeys) },
+          : { kind: "create", request: { ...form.createRequest(schemaKeys), enabled: enabledChecked } },
       );
     } catch (error) {
       if (!(error instanceof ApiError)) throw error;
@@ -240,10 +277,8 @@ export function GatewayForm({ config, fetchModels, previewModels, onSubmit, onCa
     </Field>
   );
 
-  // Manual model entry shows when the provider offers no list to pick from.
-  const manualModelEntry = !modelsLoading && models.length === 0;
   const modelExample = content.modelExamples[form.values.providerType];
-  const modelHint = modelHintFor(modelList, manualModelEntry, modelExample);
+  const modelHint = modelHintFor(modelList);
   const modelError = fieldError("modelId");
 
   return (
@@ -283,14 +318,21 @@ export function GatewayForm({ config, fetchModels, previewModels, onSubmit, onCa
         htmlFor="model"
         hint={modelHint}
         error={modelError}
+        labelAction={
+          fetchModelCatalog ? (
+            <button type="button" className="text-button" onClick={catalog.refresh}>
+              {content.modelRefreshLabel}
+            </button>
+          ) : undefined
+        }
       >
-        <ModelSelector
+        <ModelCombobox
           id="model"
-          providerType={form.values.providerType}
           value={form.values.modelId}
-          models={models}
-          loading={modelsLoading}
-          manualPlaceholder={modelExample ? content.example(modelExample) : ""}
+          groups={modelGroups}
+          loading={modelsLoading || catalog.state.status === "loading"}
+          notice={catalogNotice(catalog.state)}
+          placeholder={modelExample ? content.example(modelExample) : undefined}
           invalid={modelError !== undefined}
           describedBy={fieldDescriptionId("model", modelError, modelHint)}
           onChange={(value) => form.setField("modelId", value)}
@@ -318,17 +360,24 @@ export function GatewayForm({ config, fetchModels, previewModels, onSubmit, onCa
           label={content.ultraModeLabel}
           disabled={!ultraEnabled}
         />
-        {models.length > 0 && !supportsUltra ? (
+        {!ultraEnabled ? (
           <p className="field__hint">{content.ultraModeDisabledHint}</p>
         ) : null}
       </div>
 
       <div className="gateway-form__toggle">
         <Toggle
-          checked={form.values.enabled}
+          checked={enabledChecked}
           onChange={(checked) => form.setField("enabled", checked)}
           label={content.enabledLabel}
+          disabled={enabledLock === "created-off" || enabledLock === "locked"}
+          describedBy={enabledNote === undefined ? undefined : ENABLED_NOTE_ID}
         />
+        {enabledNote !== undefined ? (
+          <p id={ENABLED_NOTE_ID} className="field__hint">
+            {enabledNote}
+          </p>
+        ) : null}
       </div>
 
       <Field

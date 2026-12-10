@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { ModelInfo } from "../api/types";
 import { installFetchStub, renderApp, type GatewayFixture } from "./appHarness";
+import { chooseModel, findModelOption, modelCombobox } from "./modelCombobox";
 
 const models: ModelInfo[] = [
   { id: "model-a", name: "Model A", supportsUltraMode: true },
@@ -28,9 +29,9 @@ function config(overrides: Partial<GatewayFixture> = {}): GatewayFixture {
 }
 
 async function fillGatewayForm(user: ReturnType<typeof userEvent.setup>, name: string) {
-  await screen.findByRole("option", { name: "Model A" });
+  await findModelOption("Model A");
   await user.type(screen.getByLabelText("Name"), name);
-  await user.selectOptions(screen.getByRole("combobox", { name: "Model" }), "model-a");
+  await chooseModel(user, "model-a");
   await user.type(screen.getByLabelText("oauthAccessToken"), "sk-ant-oat01-token");
 }
 
@@ -85,7 +86,7 @@ describe("end-to-end flows (App under MemoryRouter with stubbed fetch)", () => {
 
     await screen.findByRole("button", { name: "Save gateway" });
     expect(screen.getByLabelText("Provider type")).toBeDisabled();
-    await screen.findByRole("option", { name: "Model A" });
+    await findModelOption("Model A");
     await user.clear(screen.getByLabelText("Priority"));
     await user.type(screen.getByLabelText("Priority"), "4");
     await user.click(screen.getByRole("button", { name: "Save gateway" }));
@@ -150,7 +151,7 @@ describe("end-to-end flows (App under MemoryRouter with stubbed fetch)", () => {
     renderApp("/gateways/new");
 
     expect(await screen.findByText("Could not load models: HTTP 401: credentials rejected")).toBeInTheDocument();
-    const manual = screen.getByRole("textbox", { name: "Model" });
+    const manual = modelCombobox();
     await user.type(screen.getByLabelText("Name"), "Offline provider");
     await user.type(manual, "claude-manual");
     await user.type(screen.getByLabelText("oauthAccessToken"), "sk-ant-oat01-token");
@@ -204,7 +205,7 @@ describe("end-to-end flows (App under MemoryRouter with stubbed fetch)", () => {
     await screen.findByRole("button", { name: "Save gateway" });
 
     api.store.delete("gw-1");
-    await screen.findByRole("option", { name: "Model A" });
+    await findModelOption("Model A");
     await user.click(screen.getByRole("button", { name: "Save gateway" }));
 
     const alert = await screen.findByRole("alert");
@@ -234,7 +235,7 @@ describe("end-to-end flows (App under MemoryRouter with stubbed fetch)", () => {
     renderApp("/gateways/gw-1/edit");
 
     await screen.findByRole("button", { name: "Save gateway" });
-    await screen.findByRole("option", { name: "Model A" });
+    await findModelOption("Model A");
     api.hangNextRequest();
     const save = screen.getByRole("button", { name: "Save gateway" });
     await user.click(save);
@@ -249,7 +250,7 @@ describe("end-to-end flows (App under MemoryRouter with stubbed fetch)", () => {
     renderApp("/gateways/gw-1/edit");
 
     await screen.findByRole("button", { name: "Save gateway" });
-    await screen.findByRole("option", { name: "Model A" });
+    await findModelOption("Model A");
     await user.click(screen.getByRole("button", { name: "Save gateway" }));
 
     const alert = await screen.findByRole("alert");
@@ -262,7 +263,7 @@ describe("end-to-end flows (App under MemoryRouter with stubbed fetch)", () => {
     const user = userEvent.setup();
     renderApp("/gateways/new");
 
-    await screen.findByRole("option", { name: "Model A" });
+    await findModelOption("Model A");
     // The subscription lists its built-in models right away, without credentials.
     expect(api.requests("POST", "/api/models/anthropic-subscription/preview")).toHaveLength(1);
     expect(api.requests("POST", "/api/models/anthropic-subscription/preview")[0].body).toEqual({
@@ -275,14 +276,16 @@ describe("end-to-end flows (App under MemoryRouter with stubbed fetch)", () => {
     await user.type(screen.getByLabelText("baseUrl"), "https://api.example.test");
     await user.type(screen.getByLabelText("apiKey"), "sk-typed");
 
-    await screen.findByRole("option", { name: "Model A" });
+    await findModelOption("Model A");
     expect(api.requests("POST", "/api/models/api-key/preview")).toHaveLength(1);
     expect(api.requests("POST", "/api/models/api-key/preview")[0].body).toEqual({
       credentials: { baseUrl: "https://api.example.test", apiKey: "sk-typed" },
       gatewayId: null,
     });
-    // The server-wide provider list is never used on create.
-    expect(api.requests("GET", "/api/models/")).toHaveLength(0);
+    // The server-wide provider list is never used on create (the catalog is a separate endpoint).
+    expect(
+      api.requests("GET", "/api/models/").filter((entry) => !entry.url.startsWith("/api/models/catalog")),
+    ).toHaveLength(0);
   });
 
   it("user can navigate away via Cancel while a slow PUT is in flight (no lock-up)", async () => {
@@ -291,7 +294,7 @@ describe("end-to-end flows (App under MemoryRouter with stubbed fetch)", () => {
     renderApp("/gateways/gw-1/edit");
 
     await screen.findByRole("button", { name: "Save gateway" });
-    await screen.findByRole("option", { name: "Model A" });
+    await findModelOption("Model A");
     api.hangNextRequest();
     await user.click(screen.getByRole("button", { name: "Save gateway" }));
     expect(api.requests("PUT")).toHaveLength(1);

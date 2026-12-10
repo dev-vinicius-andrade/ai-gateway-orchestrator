@@ -6,6 +6,9 @@ import type {
   GatewayCompatibilityResult,
   GatewayConfiguration,
   GatewayRoutingStatus,
+  ModelCatalog,
+  ModelCatalogGroup,
+  ModelCatalogRequest,
   ModelInfo,
   ProblemDetails,
   PromptRequest,
@@ -145,6 +148,47 @@ function isModelInfoLike(value: unknown): boolean {
 
 function isStringOrNull(value: unknown): boolean {
   return value === null || typeof value === "string";
+}
+
+function isStringNullOrMissing(value: unknown): boolean {
+  return value === undefined || isStringOrNull(value);
+}
+
+function isModelCatalogGroupLike(value: unknown): boolean {
+  if (value === null || typeof value !== "object") return false;
+  const candidate = value as Record<string, unknown>;
+  return (
+    typeof candidate.source === "string" &&
+    isStringNullOrMissing(candidate.gatewayId) &&
+    isStringNullOrMissing(candidate.gatewayName) &&
+    typeof candidate.providerType === "string" &&
+    Array.isArray(candidate.models) &&
+    candidate.models.every(isModelInfoLike) &&
+    isStringNullOrMissing(candidate.error)
+  );
+}
+
+function isModelCatalogLike(value: unknown): boolean {
+  if (value === null || typeof value !== "object") return false;
+  const candidate = value as Record<string, unknown>;
+  return (
+    Array.isArray(candidate.groups) &&
+    candidate.groups.every(isModelCatalogGroupLike) &&
+    typeof candidate.fetchedAt === "string"
+  );
+}
+
+/** Missing nullable fields become null. */
+function normalizeCatalogGroup(value: unknown): ModelCatalogGroup {
+  const payload = value as Partial<ModelCatalogGroup> & Pick<ModelCatalogGroup, "source" | "providerType" | "models">;
+  return {
+    source: payload.source,
+    gatewayId: payload.gatewayId ?? null,
+    gatewayName: payload.gatewayName ?? null,
+    providerType: payload.providerType,
+    models: payload.models,
+    error: payload.error ?? null,
+  };
 }
 
 function isRoutingAttemptLike(value: unknown): boolean {
@@ -393,6 +437,21 @@ export class HttpApiClient {
       throw malformedResponse(status, "POST /api/models/{providerType}/preview", "a list of models");
     }
     return payload as ModelInfo[];
+  }
+
+  /**
+   * Every model known from every saved gateway plus the built-in Claude list.
+   * The server caches it; `refresh` bypasses and refreshes that cache. A
+   * gateway that cannot be listed carries an `error` instead of failing the call.
+   */
+  async fetchModelCatalog({ refresh = false }: ModelCatalogRequest = {}): Promise<ModelCatalog> {
+    const url = refresh ? `${BASE}/models/catalog?refresh=true` : `${BASE}/models/catalog`;
+    const { status, body } = await requestRaw(url);
+    if (!isModelCatalogLike(body)) {
+      throw malformedResponse(status, "GET /api/models/catalog", "a model catalog");
+    }
+    const payload = body as { groups: unknown[]; fetchedAt: string };
+    return { groups: payload.groups.map(normalizeCatalogGroup), fetchedAt: payload.fetchedAt };
   }
 
   /**

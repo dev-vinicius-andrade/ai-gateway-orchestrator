@@ -22,20 +22,33 @@ export const gatewayFormContent = {
   priorityHint: "1 is the highest priority; whole numbers only.",
   modelLabel: "Model",
   modelLoadingLabel: "Loading models",
-  modelManualHint: (example: string | undefined) =>
-    example === undefined
-      ? "No model list available — enter the model ID manually."
-      : `No model list available — enter the model ID manually (e.g. ${example}).`,
-  /** Manual-entry model example per provider type; unknown types get none. */
+  /** Placeholder example of the model input per provider type; unknown types get none. */
   modelExamples: {
     "anthropic-subscription": "claude-fable-5-2",
     "anthropic-api-key": "claude-opus-5-5",
     "api-key": "gpt-4o-mini",
   } as Readonly<Record<string, string>>,
-  modelManualLabel: "Model ID (manual entry)",
+  modelRefreshLabel: "Refresh",
+  modelListboxLabel: "Models",
+  modelCredentialsGroupLabel: "From these credentials",
+  modelBuiltInGroupLabel: "Built-in Claude models",
+  modelGatewayGroupLabel: (gatewayName: string, providerType: string) => `${gatewayName} (${providerType})`,
+  modelUltraTag: "ultra",
+  modelListLoading: "Loading models…",
+  modelNoMatch: (typed: string) => `No match: “${typed}” will be used as a custom model ID.`,
+  modelGroupError: (error: string) => `Could not list models: ${error}`,
   effortLabel: "Effort level",
   ultraModeLabel: "Ultra mode",
   enabledLabel: "Enabled",
+  /** Create form, the selected type is off on the server. */
+  enabledTypeOffCreateNote: (type: string) =>
+    `${type} is disabled in the server configuration. The gateway is created switched off.`,
+  /** Edit form, a stored-off gateway of a type that is off on the server. */
+  enabledTypeOffLockedNote: (type: string) =>
+    `${type} is disabled in the server configuration. This gateway cannot be switched on until the server enables the type.`,
+  /** Edit form, a stored-on gateway of a type that is off on the server. */
+  enabledTypeOffOnNote: (type: string) =>
+    `${type} is disabled in the server configuration. This gateway is not used even when enabled, and once saved off it cannot be switched on again.`,
   ultraModeDisabledHint:
     "The selected model does not support ultra mode.",
   credentialsLabel: "Credentials",

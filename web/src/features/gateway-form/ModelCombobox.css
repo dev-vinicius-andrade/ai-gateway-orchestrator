@@ -1,0 +1,88 @@
+/* Model combobox: the input matches .field inputs; the popup is a flat bordered surface. */
+
+.model-combobox {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+}
+
+.model-combobox__input {
+  font-family: var(--font-mono);
+}
+
+.model-combobox__listbox {
+  position: absolute;
+  top: calc(100% + var(--space-1));
+  left: 0;
+  right: 0;
+  z-index: 10;
+  max-height: 320px;
+  overflow-y: auto;
+  padding: var(--space-1) 0;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+}
+
+.model-combobox__listbox[hidden] {
+  display: none;
+}
+
+.model-combobox__group + .model-combobox__group {
+  border-top: 1px solid var(--border);
+  margin-top: var(--space-1);
+  padding-top: var(--space-1);
+}
+
+.model-combobox__group-label {
+  padding: var(--space-2) var(--space-3) var(--space-1);
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
+}
+
+.model-combobox__option {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  cursor: pointer;
+  color: var(--text-primary);
+}
+
+.model-combobox__option:hover,
+.model-combobox__option--active {
+  background: var(--accent-muted);
+}
+
+.model-combobox__option--current .model-combobox__id {
+  color: var(--accent);
+}
+
+.model-combobox__id {
+  font-family: var(--font-mono);
+  font-size: 13px;
+}
+
+.model-combobox__name {
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.model-combobox__tag {
+  margin-left: auto;
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--accent);
+  font-size: 11px;
+  color: var(--accent);
+}
+
+.model-combobox__status {
+  padding: var(--space-2) var(--space-3);
+  font-size: 12px;
+  color: var(--text-muted);
+}

@@ -22,6 +22,14 @@ builder.Services.AddSingleton<IValidateOptions<GatewaysOptions>, GatewaysOptions
 builder.Services.AddScoped<IProviderTypePolicy, ProviderTypePolicy>();
 builder.Services.AddScoped<IGatewayConfigurationApplicationService, GatewayConfigurationApplicationService>();
 builder.Services.AddScoped<IRoutingEngine, RoutingEngine>();
+builder.Services.AddOptions<ModelCatalogOptions>()
+    .Bind(builder.Configuration.GetSection(ModelCatalogOptions.SectionName))
+    .Validate(
+        options => options.IsValid(),
+        $"{ModelCatalogOptions.SectionName}:GatewayTimeout must be positive and CacheDuration must not be negative.")
+    .ValidateOnStart();
+builder.Services.AddSingleton<IModelCatalogCache, ModelCatalogCache>();
+builder.Services.AddScoped<IModelCatalogService, ModelCatalogService>();
 builder.Services.AddScoped<IContextSummarizer, ContextSummarizer>();
 builder.Services.AddScoped<IGatewayRoutingStatusService, GatewayRoutingStatusService>();
 builder.Services.AddScoped<IGatewayCompatibilityService, GatewayCompatibilityService>();

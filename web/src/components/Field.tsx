@@ -5,6 +5,8 @@ export interface FieldProps {
   htmlFor: string;
   error?: string;
   hint?: string;
+  /** Optional control shown at the end of the label row (e.g. a text button). */
+  labelAction?: ReactNode;
   children: ReactNode;
 }
 
@@ -43,13 +45,23 @@ function describeControl(children: ReactNode, describedBy: string | undefined, i
   });
 }
 
-export function Field({ label, htmlFor, error, hint, children }: FieldProps) {
+export function Field({ label, htmlFor, error, hint, labelAction, children }: FieldProps) {
   const describedBy = fieldDescriptionId(htmlFor, error, hint);
+  const labelElement = (
+    <label className="field__label" htmlFor={htmlFor}>
+      {label}
+    </label>
+  );
   return (
     <div className="field">
-      <label className="field__label" htmlFor={htmlFor}>
-        {label}
-      </label>
+      {labelAction ? (
+        <div className="field__label-row">
+          {labelElement}
+          {labelAction}
+        </div>
+      ) : (
+        labelElement
+      )}
       {describeControl(children, describedBy, Boolean(error))}
       {hint && !error ? (
         <p className="field__hint" id={fieldHintId(htmlFor)}>

@@ -64,6 +64,35 @@ export interface ModelInfo {
   supportsUltraMode: boolean;
 }
 
+/**
+ * One group of GET /api/models/catalog: a saved gateway's list ("gateway")
+ * or the built-in Claude list ("built-in", always last).
+ */
+export interface ModelCatalogGroup {
+  /** Usually "gateway" or "built-in"; displayed by its gateway name. */
+  source: string;
+  /** Null for the built-in group. */
+  gatewayId: string | null;
+  gatewayName: string | null;
+  providerType: string;
+  /** Empty when `error` is set. */
+  models: ModelInfo[];
+  /** Short, credential-free reason the gateway could not be listed. */
+  error: string | null;
+}
+
+/** GET /api/models/catalog 200 response. */
+export interface ModelCatalog {
+  groups: ModelCatalogGroup[];
+  /** ISO 8601. */
+  fetchedAt: string;
+}
+
+export interface ModelCatalogRequest {
+  /** True bypasses and refreshes the server cache. */
+  refresh?: boolean;
+}
+
 export type Credentials = Record<string, string>;
 
 /** "disabled": the gateway or its provider type is off; no probe was sent. */

@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { ModelInfo } from "../../api/types";
 import { installFetchStub, renderApp, type GatewayFixture } from "../../testing/appHarness";
+import { chooseModel, findModelOption } from "../../testing/modelCombobox";
 
 const models: ModelInfo[] = [
   { id: "model-a", name: "Model A", supportsUltraMode: true },
@@ -31,7 +32,7 @@ async function openEditForm() {
   installFetchStub({ initialConfigs: [primary], models });
   const user = userEvent.setup();
   const { router } = renderApp("/gateways/gw-1/edit");
-  await screen.findByRole("option", { name: "Model A" });
+  await findModelOption("Model A");
   return { user, router };
 }
 
@@ -117,8 +118,8 @@ describe("unsaved changes guard on in-app navigation", () => {
     installFetchStub({ initialConfigs: [primary], models });
     const user = userEvent.setup();
     renderApp("/gateways/new");
-    await screen.findByRole("option", { name: "Model A" });
-    await user.selectOptions(screen.getByRole("combobox", { name: "Model" }), "model-a");
+    await findModelOption("Model A");
+    await chooseModel(user, "model-a");
 
     await user.click(screen.getByRole("link", { name: "Gateways" }));
 

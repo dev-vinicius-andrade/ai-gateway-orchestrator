@@ -6,6 +6,7 @@ import { ApiError } from "../../api/client";
 import type { Credentials, GatewayConfiguration, ModelInfo, ProviderTypeInfo } from "../../api/types";
 import { renderInDataRouter } from "../../testing/renderInDataRouter";
 import { GatewayForm, type GatewayFormPayload } from "./GatewayForm";
+import { chooseModel, findModelOption, getModelOption, modelCombobox, queryModelOption } from "../../testing/modelCombobox";
 
 const models: ModelInfo[] = [
   { id: "model-a", name: "Model A", supportsUltraMode: true },
@@ -137,7 +138,7 @@ describe("credential rows from the provider schema (create)", () => {
     const { user, onSubmit } = renderForm();
     await user.type(screen.getByLabelText("Name"), "Gateway");
     await user.selectOptions(screen.getByLabelText("Provider type"), "api-key");
-    await user.type(screen.getByRole("textbox", { name: "Model" }), "gpt-4o-mini");
+    await user.type(modelCombobox(), "gpt-4o-mini");
     await user.type(screen.getByLabelText("baseUrl"), "https://api.example.test");
     await user.click(screen.getByRole("button", { name: "Create gateway" }));
 
@@ -167,9 +168,9 @@ describe("credential rows from the provider schema (create)", () => {
 
   it("sends free rows next to the schema values", async () => {
     const { user, onSubmit } = renderForm();
-    await screen.findByRole("option", { name: "Model A" });
+    await findModelOption("Model A");
     await user.type(screen.getByLabelText("Name"), "Gateway");
-    await user.selectOptions(screen.getByRole("combobox", { name: "Model" }), "model-a");
+    await chooseModel(user, "model-a");
     await user.type(screen.getByLabelText("oauthAccessToken"), "tok");
     await user.click(screen.getByRole("button", { name: "Add credential" }));
     await user.type(screen.getByLabelText("Key"), "orgId");
@@ -211,25 +212,25 @@ describe("model list from the typed credentials (create)", () => {
   it("lists the subscription's built-in models right away, without credentials", async () => {
     renderForm();
 
-    await screen.findByRole("option", { name: "Model A" });
+    await findModelOption("Model A");
     expect(previewMock).toHaveBeenCalledTimes(1);
     expect(previewMock).toHaveBeenCalledWith("anthropic-subscription", {});
   });
 
   it("waits for every required field, then previews once with the typed values", async () => {
     const { user } = renderForm();
-    await screen.findByRole("option", { name: "Model A" });
+    await findModelOption("Model A");
     previewMock.mockClear();
     await user.selectOptions(screen.getByLabelText("Provider type"), "api-key");
 
-    expect(screen.getByRole("textbox", { name: "Model" })).toBeInTheDocument();
+    expect(modelCombobox()).toBeInTheDocument();
     expect(screen.getByText("Fill in baseUrl and apiKey to load the model list.")).toBeInTheDocument();
     await user.type(screen.getByLabelText("baseUrl"), "https://api.example.test");
     expect(screen.getByText("Fill in apiKey to load the model list.")).toBeInTheDocument();
     expect(previewMock).not.toHaveBeenCalled();
 
     await user.type(screen.getByLabelText("apiKey"), "sk-typed");
-    await screen.findByRole("option", { name: "Model A" });
+    await findModelOption("Model A");
     // Debounced: one call for the whole typed key, not one per keystroke.
     expect(previewMock).toHaveBeenCalledTimes(1);
     expect(previewMock).toHaveBeenCalledWith("api-key", {
@@ -292,16 +293,16 @@ describe("model list from the typed credentials (create)", () => {
 
     await user.clear(screen.getByLabelText("apiKey"));
     await user.type(screen.getByLabelText("apiKey"), "new");
-    await screen.findByRole("option", { name: "New model" });
+    await findModelOption("New model");
     await act(async () => {
       first.resolve(models);
     });
 
-    expect(screen.getByRole("option", { name: "New model" })).toBeInTheDocument();
-    expect(screen.queryByRole("option", { name: "Model A" })).not.toBeInTheDocument();
+    expect(getModelOption("New model")).toBeInTheDocument();
+    expect(queryModelOption("Model A")).not.toBeInTheDocument();
   });
 
-  it("explains a failed list, offers manual entry and still saves", async () => {
+  it("explains a failed list and still saves a typed model", async () => {
     previewMock.mockRejectedValue(
       new ApiError(502, { status: 502, title: "Bad Gateway", detail: "HTTP 401: credentials rejected" }),
     );
@@ -309,7 +310,7 @@ describe("model list from the typed credentials (create)", () => {
 
     expect(await screen.findByText("Could not load models: HTTP 401: credentials rejected")).toBeInTheDocument();
     await user.type(screen.getByLabelText("Name"), "Gateway");
-    await user.type(screen.getByRole("textbox", { name: "Model" }), "claude-manual");
+    await user.type(modelCombobox(), "claude-manual");
     await user.type(screen.getByLabelText("oauthAccessToken"), "tok");
     await user.click(screen.getByRole("button", { name: "Create gateway" }));
 
@@ -321,13 +322,12 @@ describe("model list from the typed credentials (create)", () => {
   it("keeps a typed model that the loaded list does not include", async () => {
     const { user } = renderForm();
     await user.selectOptions(screen.getByLabelText("Provider type"), "anthropic-api-key");
-    await user.type(screen.getByRole("textbox", { name: "Model" }), "my-model");
+    await user.type(modelCombobox(), "my-model");
     await user.type(screen.getByLabelText("apiKey"), "k");
 
-    const select = await screen.findByRole("combobox", { name: "Model" });
-    expect(select).toHaveValue("my-model");
-    expect(within(select).getByRole("option", { name: "my-model" })).toBeInTheDocument();
-    expect(within(select).getByRole("option", { name: "Model A" })).toBeInTheDocument();
+    await findModelOption("Model A");
+    expect(modelCombobox()).toHaveValue("my-model");
+    expect(queryModelOption("my-model")).not.toBeInTheDocument();
   });
 });
 
@@ -344,7 +344,7 @@ describe("credential rows on the edit form", () => {
       screen.getByText("Stored secrets are never shown. Leave a field empty to keep its saved value."),
     ).toBeInTheDocument();
 
-    await screen.findByRole("option", { name: "Model A" });
+    await findModelOption("Model A");
     await user.clear(screen.getByLabelText("Priority"));
     await user.type(screen.getByLabelText("Priority"), "4");
     await user.click(screen.getByRole("button", { name: "Save gateway" }));
@@ -423,7 +423,7 @@ describe("credential rows on the edit form", () => {
   it("loads the stored-credential list first, then previews typed credentials", async () => {
     const { user } = renderForm({ config: gateway() });
 
-    await screen.findByRole("option", { name: "Model A" });
+    await findModelOption("Model A");
     expect(storedModelsMock).toHaveBeenCalledWith("anthropic-api-key");
     expect(previewMock).not.toHaveBeenCalled();
 

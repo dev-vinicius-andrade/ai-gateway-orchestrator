@@ -688,3 +688,87 @@ describe("HttpApiClient: gateway enable switch", () => {
     await expect(client.getGatewayRoutingStatus("gw-1")).resolves.toEqual(body);
   });
 });
+
+describe("HttpApiClient: model catalog", () => {
+  const catalog = {
+    groups: [
+      {
+        source: "gateway",
+        gatewayId: "gw-1",
+        gatewayName: "ghost-cli",
+        providerType: "api-key",
+        models: [{ id: "claude-fable-5.2", name: "claude-fable-5.2", supportsUltraMode: true }],
+        error: null,
+      },
+      {
+        source: "gateway",
+        gatewayId: "gw-2",
+        gatewayName: "8token",
+        providerType: "api-key",
+        models: [],
+        error: "API key gateway returned 401 (Unauthorized)",
+      },
+      {
+        source: "built-in",
+        gatewayId: null,
+        gatewayName: null,
+        providerType: "anthropic-subscription",
+        models: [{ id: "claude-fable-5-2", name: "Claude Fable 5.2", supportsUltraMode: true }],
+        error: null,
+      },
+    ],
+    fetchedAt: "2026-12-10T01:00:00+00:00",
+  };
+
+  it("fetches the catalog without refresh by default", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(jsonResponse(catalog));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(client.fetchModelCatalog()).resolves.toEqual(catalog);
+    expect(fetchMock).toHaveBeenCalledWith("/api/models/catalog", expect.anything());
+  });
+
+  it("asks the server to refresh its cache with refresh=true", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(jsonResponse(catalog));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await client.fetchModelCatalog({ refresh: true });
+    expect(fetchMock).toHaveBeenCalledWith("/api/models/catalog?refresh=true", expect.anything());
+  });
+
+  it("normalizes missing nullable group fields to null", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      jsonResponse({
+        groups: [{ source: "built-in", providerType: "anthropic-subscription", models: [] }],
+        fetchedAt: "2026-12-10T01:00:00+00:00",
+      }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    const result = await client.fetchModelCatalog();
+    expect(result.groups[0]).toEqual({
+      source: "built-in",
+      gatewayId: null,
+      gatewayName: null,
+      providerType: "anthropic-subscription",
+      models: [],
+      error: null,
+    });
+  });
+
+  it("rejects a malformed catalog with an ApiError", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(jsonResponse({ groups: [{ source: "gateway" }] })));
+
+    const error = await client.fetchModelCatalog().catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(ApiError);
+    expect((error as ApiError).message).toMatch(/unexpected payload/);
+  });
+
+  it("surfaces a server error as an ApiError", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(problemResponse({ status: 500, title: "Server error" }, 500)));
+
+    const error = await client.fetchModelCatalog().catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(ApiError);
+    expect((error as ApiError).status).toBe(500);
+  });
+});
