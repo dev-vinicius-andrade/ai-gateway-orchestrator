@@ -22,6 +22,8 @@ function config(overrides: Partial<GatewayConfiguration> = {}): GatewayConfigura
     modelId: "claude-fable-5-2",
     effortLevel: "medium",
     ultraMode: false,
+    enabled: true,
+    providerTypeEnabled: true,
     createdAt: "2026-01-01T00:00:00Z",
     updatedAt: "2026-01-01T00:00:00Z",
     ...overrides,
@@ -51,6 +53,7 @@ function mockHook(overrides: Partial<ReturnType<typeof useGatewayConfigs>> = {})
     moveTop: vi.fn(),
     retryLastMove: vi.fn(),
     remove: vi.fn().mockResolvedValue(true),
+    replaceItem: vi.fn(),
     ...overrides,
   };
   vi.mocked(useGatewayConfigs).mockReturnValue(base);

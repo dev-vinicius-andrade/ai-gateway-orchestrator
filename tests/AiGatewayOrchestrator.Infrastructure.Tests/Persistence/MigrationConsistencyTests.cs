@@ -1,5 +1,7 @@
 using AiGatewayOrchestrator.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Migrations;
 
 namespace AiGatewayOrchestrator.Infrastructure.Tests.Persistence;
 
@@ -27,5 +29,20 @@ public sealed class MigrationConsistencyTests
         using var context = new GatewayDbContext(options);
 
         Assert.Contains(context.Database.GetMigrations(), id => id.EndsWith("_AddRoutingHistory", StringComparison.Ordinal));
+    }
+
+    // Existing gateways must stay enabled when the column is added.
+    [Fact]
+    public void AddGatewayEnabled_AddsANotNullColumnDefaultingToTrue()
+    {
+        var options = new DbContextOptionsBuilder<GatewayDbContext>()
+            .UseNpgsql("Host=localhost;Database=model_check;Username=model_check")
+            .Options;
+        using var context = new GatewayDbContext(options);
+        var migrator = context.GetService<IMigrator>();
+
+        var script = migrator.GenerateScript(fromMigration: "20261209040042_AddRoutingHistory", toMigration: "20261209150000_AddGatewayEnabled");
+
+        Assert.Contains("""ALTER TABLE "GatewayConfigurations" ADD "Enabled" boolean NOT NULL DEFAULT TRUE;""", script);
     }
 }

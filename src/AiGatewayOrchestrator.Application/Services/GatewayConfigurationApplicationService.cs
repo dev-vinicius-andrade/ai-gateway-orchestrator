@@ -10,7 +10,8 @@ namespace AiGatewayOrchestrator.Application.Services;
 
 public sealed class GatewayConfigurationApplicationService(
     IGatewayConfigurationRepository repository,
-    IEnumerable<IGatewayProvider> providers) : IGatewayConfigurationApplicationService
+    IEnumerable<IGatewayProvider> providers,
+    IProviderTypePolicy providerTypePolicy) : IGatewayConfigurationApplicationService
 {
     public async Task<GatewayConfigurationResponse> CreateAsync(
         CreateGatewayConfigurationRequest request,
@@ -19,19 +20,19 @@ public sealed class GatewayConfigurationApplicationService(
         var configuration = MapToEntity(request);
         EnsureProviderSupported(configuration.ProviderType);
         var saved = await repository.AddAsync(configuration, cancellationToken);
-        return (GatewayConfigurationResponse)saved;
+        return ToResponse(saved);
     }
 
     public async Task<GatewayConfigurationResponse> GetByIdAsync(Guid id, CancellationToken cancellationToken = default)
     {
         var configuration = await FetchOrThrowAsync(id, cancellationToken);
-        return (GatewayConfigurationResponse)configuration;
+        return ToResponse(configuration);
     }
 
     public async Task<IReadOnlyList<GatewayConfigurationResponse>> GetAllAsync(CancellationToken cancellationToken = default)
     {
         var configurations = await repository.GetAllOrderedByPriorityAsync(cancellationToken);
-        return configurations.Select(c => (GatewayConfigurationResponse)c).ToList();
+        return configurations.Select(ToResponse).ToList();
     }
 
     public async Task<GatewayConfigurationResponse> UpdateAsync(
@@ -42,7 +43,15 @@ public sealed class GatewayConfigurationApplicationService(
         var configuration = await FetchOrThrowAsync(id, cancellationToken);
         ApplyUpdates(configuration, request);
         await repository.UpdateAsync(configuration, cancellationToken);
-        return (GatewayConfigurationResponse)configuration;
+        return ToResponse(configuration);
+    }
+
+    public async Task<GatewayConfigurationResponse> SetEnabledAsync(Guid id, bool enabled, CancellationToken cancellationToken = default)
+    {
+        var configuration = await FetchOrThrowAsync(id, cancellationToken);
+        ApplyEnabled(configuration, enabled);
+        await repository.UpdateAsync(configuration, cancellationToken);
+        return ToResponse(configuration);
     }
 
     public Task DeleteAsync(Guid id, CancellationToken cancellationToken = default) =>
@@ -122,7 +131,11 @@ public sealed class GatewayConfigurationApplicationService(
             request.ModelId,
             EffortLevel.From(request.EffortLevel),
             request.UltraMode,
-            request.Credentials);
+            request.Credentials,
+            request.Enabled ?? true);
+
+    private GatewayConfigurationResponse ToResponse(GatewayConfiguration configuration) =>
+        GatewayConfigurationResponse.From(configuration, providerTypePolicy.IsEnabled(configuration.ProviderType));
 
     private async Task<GatewayConfiguration> FetchOrThrowAsync(Guid id, CancellationToken cancellationToken)
     {
@@ -149,6 +162,17 @@ public sealed class GatewayConfigurationApplicationService(
 
         if (request.Credentials is not null)
             configuration.UpdateCredentials(request.Credentials);
+
+        if (request.Enabled.HasValue)
+            ApplyEnabled(configuration, request.Enabled.Value);
+    }
+
+    private static void ApplyEnabled(GatewayConfiguration configuration, bool enabled)
+    {
+        if (enabled)
+            configuration.Enable();
+        else
+            configuration.Disable();
     }
 
     // Only new configurations are checked: stored rows with a type no provider handles stay

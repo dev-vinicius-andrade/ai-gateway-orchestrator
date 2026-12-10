@@ -9,6 +9,7 @@ internal sealed class GatewayConfigurationEntity
     public string ModelId { get; set; } = "";
     public string EffortLevel { get; set; } = "";
     public bool UltraMode { get; set; }
+    public bool Enabled { get; set; } = true;
     public string CredentialsJson { get; set; } = "{}";
     public DateTimeOffset CreatedAt { get; set; }
     public DateTimeOffset UpdatedAt { get; set; }

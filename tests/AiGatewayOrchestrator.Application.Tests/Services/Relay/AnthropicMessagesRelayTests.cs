@@ -39,8 +39,10 @@ public sealed class AnthropicMessagesRelayTests
         UseGateways(_primary, _backup);
     }
 
+    private string? _enabledProviderTypes;
+
     private AnthropicMessagesRelay CreateSut() =>
-        new(_repository, _upstream, _historyStore, Options.Create(_options), TimeProvider.System, NullLogger<AnthropicMessagesRelay>.Instance);
+        new(_repository, TestProviderTypePolicies.Create(_enabledProviderTypes), _upstream, _historyStore, Options.Create(_options), TimeProvider.System, NullLogger<AnthropicMessagesRelay>.Instance);
 
     private static GatewayConfiguration CreateGateway(string name, int priority, string modelId, string providerType = AnthropicProviderTypes.Subscription) =>
         GatewayConfiguration.Create(
@@ -597,6 +599,67 @@ public sealed class AnthropicMessagesRelayTests
         var attempt = Assert.Single(SingleHistoryEntry().Attempts);
         Assert.Equal("Backup", attempt.GatewayName);
         Assert.Equal(1, attempt.Order);
+    }
+
+    [Fact]
+    public async Task TurnedOffGateway_IsSkippedAndNotRecordedAsAttempt()
+    {
+        _primary.Disable();
+        _upstream.Streams("Backup", Sse.TextReply("msg_backup", 2, "Hi"));
+
+        await RelayAsync();
+
+        _sink.AssertWellFormed();
+        Assert.Empty(_upstream.RequestsTo("Primary"));
+        var attempt = Assert.Single(SingleHistoryEntry().Attempts);
+        Assert.Equal("Backup", attempt.GatewayName);
+        Assert.Equal(1, attempt.Order);
+    }
+
+    [Fact]
+    public async Task GatewayOfDisabledProviderType_IsSkipped()
+    {
+        _enabledProviderTypes = AnthropicProviderTypes.ApiKey;
+        var company = CreateGateway("Company", 3, "claude-opus-5-5", providerType: AnthropicProviderTypes.ApiKey);
+        UseGateways(_primary, _backup, company);
+        _upstream.Streams("Company", Sse.TextReply("msg_company", 2, "Hi"));
+
+        await RelayAsync();
+
+        _sink.AssertWellFormed();
+        Assert.Empty(_upstream.RequestsTo("Primary"));
+        Assert.Empty(_upstream.RequestsTo("Backup"));
+        Assert.Equal(["Company"], SingleHistoryEntry().Attempts.Select(a => a.GatewayName));
+    }
+
+    [Fact]
+    public async Task NoActiveAnthropicGateway_Replies503ApiErrorNamingTheDisabledGateways()
+    {
+        _enabledProviderTypes = "api-key";
+        _primary.Disable();
+        UseGateways(_primary, _backup, CreateGateway("OpenAI", 3, "gpt-4o", providerType: "api-key"));
+
+        await RelayAsync();
+
+        AssertAnthropicError(503, "api_error");
+        var message = (string)JsonNode.Parse(_sink.Reply!.Body)!["error"]!["message"]!;
+        Assert.StartsWith("No active Anthropic gateway: 2 Anthropic gateways are disabled.", message);
+        Assert.Empty(_upstream.Requests);
+        Assert.Empty(_recorded);
+    }
+
+    [Fact]
+    public async Task CountTokens_NoActiveAnthropicGateway_Replies503ApiError()
+    {
+        _primary.Disable();
+        UseGateways(_primary);
+
+        await CreateSut().RelayCountTokensAsync(Request(OriginalBody(stream: false)), _sink);
+
+        AssertAnthropicError(503, "api_error");
+        var message = (string)JsonNode.Parse(_sink.Reply!.Body)!["error"]!["message"]!;
+        Assert.StartsWith("No active Anthropic gateway: 1 Anthropic gateway is disabled.", message);
+        Assert.Empty(_upstream.Requests);
     }
 
     [Fact]

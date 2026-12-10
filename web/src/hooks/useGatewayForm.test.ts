@@ -12,6 +12,8 @@ const config: GatewayConfiguration = {
   modelId: "claude-fable-5-2",
   effortLevel: "high",
   ultraMode: true,
+  enabled: true,
+  providerTypeEnabled: true,
   createdAt: "2026-01-01T00:00:00Z",
   updatedAt: "2026-01-01T00:00:00Z",
 };
@@ -37,8 +39,17 @@ describe("useGatewayForm", () => {
       modelId: "model-a",
       effortLevel: "low",
       ultraMode: true,
+      enabled: true,
       credentials: { apiKey: "secret" },
     });
+  });
+
+  it("createRequest carries enabled: false once switched off", () => {
+    const { result } = renderHook(() => useGatewayForm());
+    act(() => {
+      result.current.setField("enabled", false);
+    });
+    expect(result.current.createRequest().enabled).toBe(false);
   });
 
   it("updateRequest sends only changed fields", () => {

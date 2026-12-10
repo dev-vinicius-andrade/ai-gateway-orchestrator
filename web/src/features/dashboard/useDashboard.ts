@@ -6,6 +6,7 @@ import type {
   RoutingStatus,
 } from "../../api/types";
 import { useAsync } from "../../hooks/useAsync";
+import { isGatewayActive } from "../gateway-list/activity";
 
 export type DashboardStatusState =
   | { status: "loading" }
@@ -16,16 +17,21 @@ export const FALLBACK_STATUS: RoutingStatus = "unknown";
 
 export interface DashboardSummary {
   totalGateways: number;
+  /** Enabled gateways whose provider type the server also enables. */
+  activeGateways: number;
+  /** The highest-priority active gateway; undefined when none is active. */
   highestPriority: GatewayConfiguration | undefined;
   ultraEnabledCount: number;
 }
 
 export function summarize(configs: GatewayConfiguration[]): DashboardSummary {
   const ordered = orderByPriority(configs);
+  const active = ordered.filter(isGatewayActive);
 
   return {
     totalGateways: ordered.length,
-    highestPriority: ordered[0],
+    activeGateways: active.length,
+    highestPriority: active[0],
     ultraEnabledCount: ordered.filter((c) => c.ultraMode).length,
   };
 }

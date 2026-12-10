@@ -6,7 +6,10 @@ import { StatusBadge } from "../components/StatusBadge";
 import { EmptyState } from "../components/EmptyState";
 import { ErrorState } from "../components/ErrorState";
 import { Spinner } from "../components/Spinner";
+import { Toggle } from "../components/Toggle";
 import { ConfirmDeleteDialog } from "../features/gateway-list/ConfirmDeleteDialog";
+import { GatewayActivityBadges } from "../features/gateway-list/GatewayActivityBadges";
+import { useEnabledSwitches } from "../features/gateway-list/useEnabledSwitches";
 import { gatewayListCopy } from "../features/gateway-list/copy";
 import { nextDefaultPriority } from "../features/gateway-form/validation";
 import type { GatewayNewPageState } from "./GatewayNewPage";
@@ -72,7 +75,9 @@ export function GatewayListPage() {
     moveTop,
     retryLastMove,
     remove,
+    replaceItem,
   } = useGatewayConfigs();
+  const switches = useEnabledSwitches(replaceItem);
   const navigate = useNavigate();
   const location = useLocation();
   const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
@@ -245,75 +250,98 @@ export function GatewayListPage() {
           {gatewayListCopy.listHeading}
         </h2>
         <ul className="gateway-list">
-          {items.map((config, index) => (
-            <li
-              key={config.id}
-              className={
-                "gateway-list__item" +
-                (busyId === config.id ? " gateway-list__item--busy" : "")
-              }
-              ref={registerFocusable(config.id, "row")}
-              tabIndex={0}
-              onKeyDown={(event) => handleRowKeyDown(event, config, index)}
-            >
-              <span
-                className="gateway-list__priority"
-                aria-label={`${gatewayListCopy.priorityLabel} ${config.priority}`}
+          {items.map((config, index) => {
+            const enabledSwitch = switches.view(config);
+            return (
+              <li
+                key={config.id}
+                className={
+                  "gateway-list__item" +
+                  (busyId === config.id ? " gateway-list__item--busy" : "") +
+                  (config.enabled ? "" : " gateway-list__item--off")
+                }
+                ref={registerFocusable(config.id, "row")}
+                tabIndex={0}
+                onKeyDown={(event) => handleRowKeyDown(event, config, index)}
               >
-                {config.priority}
-              </span>
-              <RowStatusBadge id={config.id} />
-              <div className="gateway-list__info">
-                <Link className="gateway-list__name" to={`/gateways/${config.id}/edit`}>
-                  {config.name}
-                </Link>
-                <span className="gateway-list__meta">
-                  {config.providerType} · {config.modelId}
+                <span
+                  className="gateway-list__priority"
+                  aria-label={`${gatewayListCopy.priorityLabel} ${config.priority}`}
+                >
+                  {config.priority}
                 </span>
-              </div>
-              <div className="gateway-list__actions">
-                <button
-                  ref={registerFocusable(config.id, "up")}
-                  type="button"
-                  className="button button--icon"
-                  aria-label={`${gatewayListCopy.moveUpLabel} ${config.name}`}
-                  disabled={busy || index === 0}
-                  onClick={() => startMove(config, "up", index, () => move(config.id, "up"))}
-                >
-                  ▲
-                </button>
-                <button
-                  ref={registerFocusable(config.id, "down")}
-                  type="button"
-                  className="button button--icon"
-                  aria-label={`${gatewayListCopy.moveDownLabel} ${config.name}`}
-                  disabled={busy || index === items.length - 1}
-                  onClick={() => startMove(config, "down", index + 2, () => move(config.id, "down"))}
-                >
-                  ▼
-                </button>
-                <button
-                  ref={registerFocusable(config.id, "top")}
-                  type="button"
-                  className="button button--icon"
-                  aria-label={`${gatewayListCopy.moveTopLabel} ${config.name}`}
-                  disabled={busy || index === 0}
-                  onClick={() => startMove(config, "top", 1, () => moveTop(config.id))}
-                >
-                  Top
-                </button>
-                <button
-                  type="button"
-                  className="button button--danger"
-                  aria-label={`${gatewayListCopy.deleteLabel} ${config.name}`}
-                  disabled={busy}
-                  onClick={() => setPendingDeleteId(config.id)}
-                >
-                  {gatewayListCopy.deleteLabel}
-                </button>
-              </div>
-            </li>
-          ))}
+                <RowStatusBadge id={config.id} />
+                <div className="gateway-list__info">
+                  <div className="gateway-list__title">
+                    <Link className="gateway-list__name" to={`/gateways/${config.id}/edit`}>
+                      {config.name}
+                    </Link>
+                    <GatewayActivityBadges gateway={config} />
+                  </div>
+                  <span className="gateway-list__meta">
+                    {config.providerType} · {config.modelId}
+                  </span>
+                </div>
+                <div className="gateway-list__actions">
+                  <Toggle
+                    asSwitch
+                    label={gatewayListCopy.enabledLabel}
+                    accessibleName={gatewayListCopy.enabledAccessibleName(config.name)}
+                    checked={enabledSwitch.checked}
+                    disabled={busy || enabledSwitch.pending}
+                    onChange={(enabled) => void switches.toggle(config, enabled)}
+                  />
+                  <button
+                    ref={registerFocusable(config.id, "up")}
+                    type="button"
+                    className="button button--icon"
+                    aria-label={`${gatewayListCopy.moveUpLabel} ${config.name}`}
+                    disabled={busy || index === 0}
+                    onClick={() => startMove(config, "up", index, () => move(config.id, "up"))}
+                  >
+                    ▲
+                  </button>
+                  <button
+                    ref={registerFocusable(config.id, "down")}
+                    type="button"
+                    className="button button--icon"
+                    aria-label={`${gatewayListCopy.moveDownLabel} ${config.name}`}
+                    disabled={busy || index === items.length - 1}
+                    onClick={() => startMove(config, "down", index + 2, () => move(config.id, "down"))}
+                  >
+                    ▼
+                  </button>
+                  <button
+                    ref={registerFocusable(config.id, "top")}
+                    type="button"
+                    className="button button--icon"
+                    aria-label={`${gatewayListCopy.moveTopLabel} ${config.name}`}
+                    disabled={busy || index === 0}
+                    onClick={() => startMove(config, "top", 1, () => moveTop(config.id))}
+                  >
+                    Top
+                  </button>
+                  <button
+                    type="button"
+                    className="button button--danger"
+                    aria-label={`${gatewayListCopy.deleteLabel} ${config.name}`}
+                    disabled={busy}
+                    onClick={() => setPendingDeleteId(config.id)}
+                  >
+                    {gatewayListCopy.deleteLabel}
+                  </button>
+                </div>
+                {config.providerTypeEnabled ? null : (
+                  <p className="gateway-list__note">{gatewayListCopy.typeOffNote(config.providerType)}</p>
+                )}
+                {enabledSwitch.error ? (
+                  <p className="gateway-list__note gateway-list__note--error" role="alert">
+                    {enabledSwitch.error}
+                  </p>
+                ) : null}
+              </li>
+            );
+          })}
         </ul>
       </section>
 

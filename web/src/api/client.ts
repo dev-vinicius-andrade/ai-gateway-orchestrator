@@ -7,6 +7,7 @@ import type {
   ProblemDetails,
   PromptRequest,
   PromptResponse,
+  ProviderTypeInfo,
   RoutingHistoryEntry,
   UpdateGatewayConfigurationRequest,
 } from "./types";
@@ -49,6 +50,38 @@ function isGatewayLike(value: unknown): boolean {
   );
 }
 
+function isBooleanOrMissing(value: unknown): boolean {
+  return value === undefined || typeof value === "boolean";
+}
+
+/** Gateway with the enable flags checked; older backends omit them. */
+function isGatewayWithFlagsLike(value: unknown): boolean {
+  if (!isGatewayLike(value)) return false;
+  const candidate = value as Record<string, unknown>;
+  return isBooleanOrMissing(candidate.enabled) && isBooleanOrMissing(candidate.providerTypeEnabled);
+}
+
+type GatewayPayload = Omit<GatewayConfiguration, "enabled" | "providerTypeEnabled"> & {
+  enabled?: boolean;
+  providerTypeEnabled?: boolean;
+};
+
+/** Older backends omit the enable flags: everything they knew was active. */
+function normalizeGateway(value: unknown): GatewayConfiguration {
+  const payload = value as GatewayPayload;
+  return {
+    ...payload,
+    enabled: payload.enabled ?? true,
+    providerTypeEnabled: payload.providerTypeEnabled ?? true,
+  };
+}
+
+function isProviderTypeInfoLike(value: unknown): boolean {
+  if (value === null || typeof value !== "object") return false;
+  const candidate = value as Record<string, unknown>;
+  return typeof candidate.providerType === "string" && typeof candidate.enabled === "boolean";
+}
+
 function isStringOrNull(value: unknown): boolean {
   return value === null || typeof value === "string";
 }
@@ -86,7 +119,8 @@ function isRoutingStatusLike(value: unknown): boolean {
   return (
     (candidate.status === "reachable" ||
       candidate.status === "unreachable" ||
-      candidate.status === "unknown") &&
+      candidate.status === "unknown" ||
+      candidate.status === "disabled") &&
     // Older backends omit `detail`; treat a missing field as null.
     (candidate.detail === undefined || isStringOrNull(candidate.detail))
   );
@@ -197,42 +231,69 @@ function json(method: string, body?: unknown): RequestInit {
 export class HttpApiClient {
   async listGatewayConfigurations(): Promise<GatewayConfiguration[]> {
     const { status, body } = await requestRaw(`${BASE}/gateway-configurations`);
-    if (!Array.isArray(body) || !body.every(isGatewayLike)) {
+    if (!Array.isArray(body) || !body.every(isGatewayWithFlagsLike)) {
       throw malformedResponse(
         status,
         "GET /api/gateway-configurations",
         "a list of gateway configurations",
       );
     }
-    return body as GatewayConfiguration[];
+    return body.map(normalizeGateway);
   }
 
   async getGatewayConfiguration(id: string): Promise<GatewayConfiguration> {
     const { status, body } = await requestRaw(
       `${BASE}/gateway-configurations/${encodeURIComponent(id)}`,
     );
-    if (!isGatewayLike(body)) {
+    if (!isGatewayWithFlagsLike(body)) {
       throw malformedResponse(
         status,
         "GET /api/gateway-configurations/{id}",
         "a gateway configuration",
       );
     }
-    return body as GatewayConfiguration;
+    return normalizeGateway(body);
   }
 
-  createGatewayConfiguration(req: CreateGatewayConfigurationRequest): Promise<GatewayConfiguration> {
-    return request(`${BASE}/gateway-configurations`, json("POST", req));
+  async createGatewayConfiguration(req: CreateGatewayConfigurationRequest): Promise<GatewayConfiguration> {
+    return normalizeGateway(await request(`${BASE}/gateway-configurations`, json("POST", req)));
   }
 
-  updateGatewayConfiguration(
+  async updateGatewayConfiguration(
     id: string,
     req: UpdateGatewayConfigurationRequest,
   ): Promise<GatewayConfiguration> {
-    return request(
-      `${BASE}/gateway-configurations/${encodeURIComponent(id)}`,
-      json("PUT", req),
+    return normalizeGateway(
+      await request(`${BASE}/gateway-configurations/${encodeURIComponent(id)}`, json("PUT", req)),
     );
+  }
+
+  /**
+   * Switches one gateway on or off; its credentials stay stored. 404 (unknown
+   * gateway) and 400 surface as ApiError.
+   */
+  async setGatewayEnabled(id: string, enabled: boolean): Promise<GatewayConfiguration> {
+    const { status, body } = await requestRaw(
+      `${BASE}/gateway-configurations/${encodeURIComponent(id)}/enabled`,
+      json("PATCH", { enabled }),
+    );
+    if (!isGatewayWithFlagsLike(body)) {
+      throw malformedResponse(
+        status,
+        "PATCH /api/gateway-configurations/{id}/enabled",
+        "a gateway configuration",
+      );
+    }
+    return normalizeGateway(body);
+  }
+
+  /** Every registered provider type with its server-configuration flag. */
+  async fetchProviderTypes(): Promise<ProviderTypeInfo[]> {
+    const { status, body } = await requestRaw(`${BASE}/provider-types`);
+    if (!Array.isArray(body) || !body.every(isProviderTypeInfoLike)) {
+      throw malformedResponse(status, "GET /api/provider-types", "a list of provider types");
+    }
+    return body as ProviderTypeInfo[];
   }
 
   async deleteGatewayConfiguration(id: string): Promise<void> {
@@ -299,14 +360,14 @@ export class HttpApiClient {
       `${BASE}/gateway-configurations/${encodeURIComponent(id)}/claude-code-copy`,
       json("POST"),
     );
-    if (!isGatewayLike(body)) {
+    if (!isGatewayWithFlagsLike(body)) {
       throw malformedResponse(
         status,
         "POST /api/gateway-configurations/{id}/claude-code-copy",
         "a gateway configuration",
       );
     }
-    return body as GatewayConfiguration;
+    return normalizeGateway(body);
   }
 
   async listRoutingHistory(limit = 50): Promise<RoutingHistoryEntry[]> {

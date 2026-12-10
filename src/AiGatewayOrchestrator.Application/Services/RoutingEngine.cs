@@ -9,14 +9,17 @@ using Microsoft.Extensions.Logging;
 namespace AiGatewayOrchestrator.Application.Services;
 
 /// <summary>
-/// Routes a prompt through the configured gateways in priority order, failing over with a
-/// summarized context. Every routing that reaches the gateways (served or all failed) is
-/// recorded in the routing history; recording failures are logged and never change the
-/// outcome. Nothing is recorded when no gateway is configured or the caller cancelled.
+/// Routes a prompt through the active gateways in priority order, failing over with a
+/// summarized context. Inactive gateways (turned off, or their provider type disabled in the
+/// server configuration) are skipped and never appear in the attempts. Every routing that
+/// reaches the gateways (served or all failed) is recorded in the routing history; recording
+/// failures are logged and never change the outcome. Nothing is recorded when no gateway is
+/// active or the caller cancelled.
 /// </summary>
 public sealed class RoutingEngine(
     IGatewayConfigurationRepository configurationRepository,
     IEnumerable<IGatewayProvider> providers,
+    IProviderTypePolicy providerTypePolicy,
     IContextSummarizer contextSummarizer,
     IRoutingHistoryStore historyStore,
     TimeProvider timeProvider,
@@ -28,8 +31,9 @@ public sealed class RoutingEngine(
         var startedAt = timeProvider.GetTimestamp();
 
         var configurations = await LoadConfigurationsAsync(cancellationToken);
-        EnsureAnyConfigured(configurations);
-        var run = await TryProvidersInPriorityOrderAsync(configurations, prompt, cancellationToken);
+        var activeConfigurations = SelectActive(configurations);
+        EnsureAnyActive(configurations, activeConfigurations);
+        var run = await TryProvidersInPriorityOrderAsync(activeConfigurations, prompt, cancellationToken);
         var historyEntryId = await RecordHistoryAsync(run.ToHistoryEntry(occurredAt, timeProvider.GetElapsedTime(startedAt)), cancellationToken);
 
         return run.ToResult(historyEntryId) ?? throw new AllGatewaysFailedException(run.Failures);
@@ -38,10 +42,18 @@ public sealed class RoutingEngine(
     private Task<IReadOnlyList<GatewayConfiguration>> LoadConfigurationsAsync(CancellationToken cancellationToken) =>
         configurationRepository.GetAllOrderedByPriorityAsync(cancellationToken);
 
-    private static void EnsureAnyConfigured(IReadOnlyList<GatewayConfiguration> configurations)
+    private IReadOnlyList<GatewayConfiguration> SelectActive(IReadOnlyList<GatewayConfiguration> configurations) =>
+        configurations.Where(configuration => providerTypePolicy.IsActive(configuration)).ToList();
+
+    private static void EnsureAnyActive(
+        IReadOnlyList<GatewayConfiguration> configurations,
+        IReadOnlyList<GatewayConfiguration> activeConfigurations)
     {
         if (configurations.Count == 0)
             throw new NoGatewaysConfiguredException();
+
+        if (activeConfigurations.Count == 0)
+            throw NoGatewaysConfiguredException.AllDisabled(configurations.Count);
     }
 
     private async Task<RoutingRun> TryProvidersInPriorityOrderAsync(

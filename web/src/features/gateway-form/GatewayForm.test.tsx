@@ -29,11 +29,21 @@ const config: GatewayConfiguration = {
   modelId: "model-a",
   effortLevel: "high",
   ultraMode: true,
+  enabled: true,
+  providerTypeEnabled: true,
   createdAt: "2026-01-01T00:00:00Z",
   updatedAt: "2026-01-01T00:00:00Z",
 };
 
 const noop = (): void => {};
+
+function providerTypesDisablingSubscription() {
+  return Promise.resolve([
+    { providerType: "anthropic-subscription", enabled: false },
+    { providerType: "anthropic-api-key", enabled: true },
+    { providerType: "api-key", enabled: true },
+  ]);
+}
 
 beforeEach(() => {
   listModelsMock.mockReset();
@@ -97,9 +107,63 @@ describe("GatewayForm (create)", () => {
         modelId: "model-a",
         effortLevel: "medium",
         ultraMode: false,
+        enabled: true,
         credentials: { apiKey: "secret" },
       },
     });
+  });
+
+  it("starts with Enabled on and submits enabled: false once switched off", async () => {
+    const user = userEvent.setup();
+    const onSubmit = vi.fn().mockResolvedValue(undefined);
+    renderInDataRouter(<Harness onSubmit={onSubmit} />);
+
+    await fillValidCreateForm(user);
+    const enabled = screen.getByRole("checkbox", { name: "Enabled" });
+    expect(enabled).toBeChecked();
+    await user.click(enabled);
+    await user.click(screen.getByRole("button", { name: "Create gateway" }));
+
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
+    expect(onSubmit.mock.calls[0][0].request.enabled).toBe(false);
+  });
+
+  it("labels provider types the server turns off and keeps them selectable", async () => {
+    const user = userEvent.setup();
+    renderInDataRouter(
+      <GatewayForm
+        fetchModels={(type) => listModelsMock(type)}
+        fetchProviderTypes={providerTypesDisablingSubscription}
+        onSubmit={vi.fn().mockResolvedValue(undefined)}
+        onCancel={noop}
+      />,
+    );
+
+    const option = await screen.findByRole("option", {
+      name: "anthropic-subscription (disabled on server)",
+    });
+    expect(option).not.toBeDisabled();
+    expect(screen.getByRole("option", { name: "api-key" })).toBeInTheDocument();
+    await user.selectOptions(screen.getByLabelText("Provider type"), "anthropic-api-key");
+    await user.selectOptions(screen.getByLabelText("Provider type"), "anthropic-subscription");
+    expect(screen.getByLabelText("Provider type")).toHaveValue("anthropic-subscription");
+  });
+
+  it("shows plain provider type names when the provider types request fails", async () => {
+    const fetchProviderTypes = vi.fn().mockRejectedValue(new TypeError("Failed to fetch"));
+    renderInDataRouter(
+      <GatewayForm
+        fetchModels={(type) => listModelsMock(type)}
+        fetchProviderTypes={fetchProviderTypes}
+        onSubmit={vi.fn().mockResolvedValue(undefined)}
+        onCancel={noop}
+      />,
+    );
+
+    await waitFor(() => expect(fetchProviderTypes).toHaveBeenCalled());
+    await waitForModels();
+    expect(screen.getByRole("option", { name: "anthropic-subscription" })).toBeInTheDocument();
+    expect(screen.queryByText(/disabled on server/)).not.toBeInTheDocument();
   });
 
   it("shows validation errors and does not submit when fields are missing", async () => {
@@ -184,6 +248,30 @@ describe("GatewayForm (edit)", () => {
       kind: "update",
       request: { priority: 5 },
     });
+  });
+
+  it("shows the stored Enabled value and sends enabled when it changes", async () => {
+    const user = userEvent.setup();
+    const onSubmit = vi.fn().mockResolvedValue(undefined);
+    renderInDataRouter(<Harness config={{ ...config, enabled: false }} onSubmit={onSubmit} />);
+
+    await waitForModels();
+    const enabled = screen.getByRole("checkbox", { name: "Enabled" });
+    expect(enabled).not.toBeChecked();
+    await user.click(enabled);
+    await user.click(screen.getByRole("button", { name: "Save gateway" }));
+
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
+    expect(onSubmit).toHaveBeenCalledWith({ kind: "update", request: { enabled: true } });
+  });
+
+  it("labels the locked provider type when the server turns it off", () => {
+    renderInDataRouter(
+      <Harness config={{ ...config, providerTypeEnabled: false }} onSubmit={vi.fn()} />,
+    );
+    expect(
+      screen.getByRole("option", { name: "anthropic-subscription (disabled on server)" }),
+    ).toBeInTheDocument();
   });
 
   it("includes credentials in the update only when new values were entered", async () => {

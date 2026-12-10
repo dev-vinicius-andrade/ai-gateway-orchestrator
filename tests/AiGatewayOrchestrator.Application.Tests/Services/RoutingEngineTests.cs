@@ -18,9 +18,10 @@ public sealed class RoutingEngineTests
     private readonly IContextSummarizer _summarizer = Substitute.For<IContextSummarizer>();
     private readonly IRoutingHistoryStore _historyStore = Substitute.For<IRoutingHistoryStore>();
     private readonly List<IGatewayProvider> _providers = [];
+    private string? _enabledProviderTypes;
 
     private RoutingEngine CreateSut() =>
-        new(_repository, _providers, _summarizer, _historyStore, TimeProvider.System, NullLogger<RoutingEngine>.Instance);
+        new(_repository, _providers, TestProviderTypePolicies.Create(_enabledProviderTypes), _summarizer, _historyStore, TimeProvider.System, NullLogger<RoutingEngine>.Instance);
 
     private static GatewayPrompt CreatePrompt(string content = "test prompt") =>
         new(content, [new ChatMessage("user", content)], "model-1", EffortLevel.Medium, false);
@@ -109,6 +110,62 @@ public sealed class RoutingEngineTests
             .Returns(new List<GatewayConfiguration>());
 
         await Assert.ThrowsAsync<NoGatewaysConfiguredException>(() => CreateSut().RouteAsync(CreatePrompt()));
+    }
+
+    [Fact]
+    public async Task RouteAsync_SkipsTurnedOffGateway_WithoutCallingItsProvider()
+    {
+        var disabled = CreateConfig("anthropic", 1, "claude-3");
+        disabled.Disable();
+        var active = CreateConfig("openai", 2);
+        var disabledProvider = CreateProvider("anthropic", _ => new GatewayResponse("wrong", "claude-3", 1));
+        _providers.Add(disabledProvider);
+        _providers.Add(CreateProvider("openai", _ => new GatewayResponse("ok", "gpt-4", 1)));
+        _repository.GetAllOrderedByPriorityAsync(Arg.Any<CancellationToken>())
+            .Returns(new List<GatewayConfiguration> { disabled, active });
+
+        var result = await CreateSut().RouteAsync(CreatePrompt());
+
+        Assert.Equal("config-openai", result.ServedByGatewayName);
+        Assert.Equal(1, result.Attempts);
+        await disabledProvider.DidNotReceiveWithAnyArgs().SendPromptAsync(default!, default);
+    }
+
+    [Fact]
+    public async Task RouteAsync_SkipsGatewayWhoseProviderTypeIsDisabled()
+    {
+        _enabledProviderTypes = "openai";
+        var typeDisabled = CreateConfig("anthropic", 1, "claude-3");
+        var active = CreateConfig("openai", 2);
+        var typeDisabledProvider = CreateProvider("anthropic", _ => new GatewayResponse("wrong", "claude-3", 1));
+        _providers.Add(typeDisabledProvider);
+        _providers.Add(CreateProvider("openai", _ => new GatewayResponse("ok", "gpt-4", 1)));
+        _repository.GetAllOrderedByPriorityAsync(Arg.Any<CancellationToken>())
+            .Returns(new List<GatewayConfiguration> { typeDisabled, active });
+
+        var result = await CreateSut().RouteAsync(CreatePrompt());
+
+        Assert.Equal("config-openai", result.ServedByGatewayName);
+        await typeDisabledProvider.DidNotReceiveWithAnyArgs().SendPromptAsync(default!, default);
+    }
+
+    [Fact]
+    public async Task RouteAsync_NoActiveGateway_ThrowsNoGatewaysConfiguredNamingTheDisabledCount()
+    {
+        _enabledProviderTypes = "openai";
+        var turnedOff = CreateConfig("openai", 1);
+        turnedOff.Disable();
+        var typeDisabled = CreateConfig("anthropic", 2, "claude-3");
+        var provider = CreateProvider("openai", _ => new GatewayResponse("wrong", "gpt-4", 1));
+        _providers.Add(provider);
+        _repository.GetAllOrderedByPriorityAsync(Arg.Any<CancellationToken>())
+            .Returns(new List<GatewayConfiguration> { turnedOff, typeDisabled });
+
+        var ex = await Assert.ThrowsAsync<NoGatewaysConfiguredException>(() => CreateSut().RouteAsync(CreatePrompt()));
+
+        Assert.Equal("No active gateway: 2 gateways are disabled.", ex.Message);
+        await provider.DidNotReceiveWithAnyArgs().SendPromptAsync(default!, default);
+        await _historyStore.DidNotReceiveWithAnyArgs().AddAsync(default!, default);
     }
 
     [Fact]

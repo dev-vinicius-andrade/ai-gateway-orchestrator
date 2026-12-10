@@ -13,6 +13,9 @@ export interface GatewayNewPageState {
   nextPriority?: number;
 }
 
+/** Module-level so the form's provider-type request runs once per mount. */
+const fetchProviderTypes = () => apiClient.fetchProviderTypes();
+
 /**
  * Default priority for the new gateway: from the list page's router state
  * when it already loaded the configs, otherwise from one list fetch. A failed
@@ -74,6 +77,7 @@ export function GatewayNewPage() {
       <GatewayForm
         initialPriority={defaultPriority}
         fetchModels={(providerType) => apiClient.listModels(providerType)}
+        fetchProviderTypes={fetchProviderTypes}
         onSubmit={handleSubmit}
         onCancel={() => navigate("/gateways")}
         submitting={saving}

@@ -45,6 +45,7 @@ export function useGatewayForm(initial?: GatewayFormValues, options: GatewayForm
       modelId: values.modelId.trim(),
       effortLevel: values.effortLevel,
       ultraMode: values.ultraMode,
+      enabled: values.enabled,
       credentials: trimCredentials(values.credentials),
     };
   }, [values]);
@@ -57,6 +58,7 @@ export function useGatewayForm(initial?: GatewayFormValues, options: GatewayForm
       if (values.modelId.trim() !== config.modelId) req.modelId = values.modelId.trim();
       if (values.effortLevel !== config.effortLevel) req.effortLevel = values.effortLevel as EffortLevel;
       if (values.ultraMode !== config.ultraMode) req.ultraMode = values.ultraMode;
+      if (values.enabled !== config.enabled) req.enabled = values.enabled;
       const credentials = trimCredentials(values.credentials);
       // Credentials are write-only: include only when new values were entered,
       // otherwise the backend would wipe the stored ones.

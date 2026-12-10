@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 
 import { ApiError } from "../../api/client";
-import type { CreateGatewayConfigurationRequest, EffortLevel, GatewayConfiguration, ModelInfo, ProblemDetails, ProviderType, UpdateGatewayConfigurationRequest } from "../../api/types";
+import type { CreateGatewayConfigurationRequest, EffortLevel, GatewayConfiguration, ModelInfo, ProblemDetails, ProviderType, ProviderTypeInfo, UpdateGatewayConfigurationRequest } from "../../api/types";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { CredentialsEditor } from "../../components/CredentialsEditor";
 import { Field, fieldDescriptionId } from "../../components/Field";
@@ -11,6 +11,7 @@ import { useGatewayForm } from "../../hooks/useGatewayForm";
 import { useModelInfos } from "../../hooks/useModelInfos";
 import { useUnsavedChangesWarning } from "../../hooks/useUnsavedChangesWarning";
 import { gatewayFormContent as content } from "./content";
+import { useDisabledProviderTypes } from "./useDisabledProviderTypes";
 import { EFFORT_LEVELS, PROVIDER_TYPES, credentialRowsError, makeInitialValues, valuesFromConfig, type GatewayFormErrors } from "./validation";
 import "./GatewayForm.css";
 
@@ -29,6 +30,11 @@ export interface GatewayFormProps {
   formError?: string;
   /** Create mode: the priority the form starts with (defaults to 1). */
   initialPriority?: number;
+  /**
+   * Create mode: loads the server's provider type flags so types turned off
+   * there are labelled. Absent or failing: plain type names. Keep it stable.
+   */
+  fetchProviderTypes?: () => Promise<ProviderTypeInfo[]>;
 }
 
 function serverFieldError(problem: ProblemDetails | undefined, field: string): string | undefined {
@@ -46,15 +52,20 @@ function problemMessage(problem: ProblemDetails, fallback: string): string {
   return problem.detail ?? problem.title ?? fallback;
 }
 
+function providerOptionLabel(type: string, disabledOnServer: boolean): string {
+  return disabledOnServer ? content.providerTypeDisabledOnServer(type) : type;
+}
+
 function hasServerFieldErrors(problem: ProblemDetails): boolean {
   return Object.keys(problem.errors ?? {}).length > 0;
 }
 
-export function GatewayForm({ config, fetchModels, onSubmit, onCancel, submitting, formError, initialPriority }: GatewayFormProps) {
+export function GatewayForm({ config, fetchModels, onSubmit, onCancel, submitting, formError, initialPriority, fetchProviderTypes }: GatewayFormProps) {
   const [initialValues] = useState(() => (config ? valuesFromConfig(config) : makeInitialValues(initialPriority)));
   const form = useGatewayForm(initialValues, { providerLocked: config !== undefined });
   // GatewayForm owns the fetch; ModelSelector renders from the shared list.
   const { models, loading: modelsLoading } = useModelInfos(form.values.providerType, fetchModels);
+  const disabledProviderTypes = useDisabledProviderTypes(config ? undefined : fetchProviderTypes);
   const [problem, setProblem] = useState<ProblemDetails>({});
   const [actionError, setActionError] = useState<string | undefined>();
   const [incompleteCredentialRows, setIncompleteCredentialRows] = useState(0);
@@ -146,7 +157,9 @@ export function GatewayForm({ config, fetchModels, onSubmit, onCancel, submittin
   const providerField = config ? (
     <Field label={content.providerTypeLabel} htmlFor="providerType" hint={content.providerTypeLockedHint}>
       <select id="providerType" value={config.providerType} disabled>
-        <option value={config.providerType}>{config.providerType}</option>
+        <option value={config.providerType}>
+          {providerOptionLabel(config.providerType, !config.providerTypeEnabled)}
+        </option>
       </select>
     </Field>
   ) : (
@@ -158,7 +171,7 @@ export function GatewayForm({ config, fetchModels, onSubmit, onCancel, submittin
       >
         {PROVIDER_TYPES.map((type) => (
           <option key={type} value={type}>
-            {type}
+            {providerOptionLabel(type, disabledProviderTypes.has(type))}
           </option>
         ))}
       </select>
@@ -246,6 +259,14 @@ export function GatewayForm({ config, fetchModels, onSubmit, onCancel, submittin
         {models.length > 0 && !supportsUltra ? (
           <p className="field__hint">{content.ultraModeDisabledHint}</p>
         ) : null}
+      </div>
+
+      <div className="gateway-form__toggle">
+        <Toggle
+          checked={form.values.enabled}
+          onChange={(checked) => form.setField("enabled", checked)}
+          label={content.enabledLabel}
+        />
       </div>
 
       <Field

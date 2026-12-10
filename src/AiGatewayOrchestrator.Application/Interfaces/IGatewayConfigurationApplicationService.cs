@@ -8,6 +8,8 @@ public interface IGatewayConfigurationApplicationService
     Task<GatewayConfigurationResponse> GetByIdAsync(Guid id, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<GatewayConfigurationResponse>> GetAllAsync(CancellationToken cancellationToken = default);
     Task<GatewayConfigurationResponse> UpdateAsync(Guid id, UpdateGatewayConfigurationRequest request, CancellationToken cancellationToken = default);
+    /// <summary>Turns one gateway on or off (the per-gateway switch). Throws <c>GatewayNotFoundException</c> for an unknown id.</summary>
+    Task<GatewayConfigurationResponse> SetEnabledAsync(Guid id, bool enabled, CancellationToken cancellationToken = default);
     Task DeleteAsync(Guid id, CancellationToken cancellationToken = default);
     /// <summary>Credential-less catalog of a provider type (static list or default gateway).</summary>
     Task<IReadOnlyList<ModelInfoResponse>> ListModelsAsync(string providerType, CancellationToken cancellationToken = default);

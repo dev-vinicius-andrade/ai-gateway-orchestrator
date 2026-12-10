@@ -51,6 +51,21 @@ public sealed class GatewayConfigurationsController(
         return Ok(response);
     }
 
+    /// <summary>Turns one gateway on or off without touching its other settings.</summary>
+    [HttpPatch("{id:guid}/enabled")]
+    [ProducesResponseType(typeof(GatewayConfigurationResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> SetEnabledAsync(
+        Guid id,
+        [FromBody] SetGatewayEnabledRequest request,
+        CancellationToken cancellationToken)
+    {
+        // [Required] guarantees a value here: a missing "enabled" is answered with 400 before this runs.
+        var response = await service.SetEnabledAsync(id, request.Enabled!.Value, cancellationToken);
+        return Ok(response);
+    }
+
     [HttpGet("{id:guid}/status")]
     [ProducesResponseType(typeof(GatewayRoutingStatusResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]

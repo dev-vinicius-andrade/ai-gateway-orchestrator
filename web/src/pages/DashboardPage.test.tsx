@@ -35,6 +35,8 @@ function config(
     modelId: "test-model",
     effortLevel: "medium",
     ultraMode,
+    enabled: true,
+    providerTypeEnabled: true,
     createdAt: "2026-01-01T00:00:00Z",
     updatedAt,
   };

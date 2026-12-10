@@ -30,8 +30,15 @@ export const gatewayListCopy = {
     reachable: "Reachable",
     unreachable: "Unreachable",
     unknown: "Unknown",
+    disabled: "Disabled",
     checking: "Checking…",
   },
+  enabledLabel: "Enabled",
+  enabledAccessibleName: (name: string) => `Enabled: ${name}`,
+  offBadge: "Off",
+  typeOffBadge: "Type off on server",
+  typeOffNote: (providerType: string) =>
+    `${providerType} is disabled in the server configuration (Gateways__EnabledProviderTypes). This gateway is not used even when enabled.`,
   reorderFailed: "Reorder failed — the previous order is restored.",
   retryReorderLabel: "Retry reorder",
 } as const;

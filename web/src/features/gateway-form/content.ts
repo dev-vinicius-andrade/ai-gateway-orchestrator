@@ -11,6 +11,7 @@ export const gatewayFormContent = {
   providerTypeLabel: "Provider type",
   providerTypeLockedHint:
     "Provider type cannot be changed after creation.",
+  providerTypeDisabledOnServer: (type: string) => `${type} (disabled on server)`,
   priorityLabel: "Priority",
   priorityHint: "1 is the highest priority; whole numbers only.",
   modelLabel: "Model",
@@ -28,6 +29,7 @@ export const gatewayFormContent = {
   modelManualLabel: "Model ID (manual entry)",
   effortLabel: "Effort level",
   ultraModeLabel: "Ultra mode",
+  enabledLabel: "Enabled",
   ultraModeDisabledHint:
     "The selected model does not support ultra mode.",
   credentialsLabel: "Credentials",

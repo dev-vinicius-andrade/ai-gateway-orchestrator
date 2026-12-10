@@ -14,8 +14,23 @@ export interface GatewayConfiguration {
   modelId: string;
   effortLevel: EffortLevel;
   ultraMode: boolean;
+  /** The per-gateway switch. Older backends omit it; the client normalizes that to true. */
+  enabled: boolean;
+  /**
+   * False when the server configuration (Gateways__EnabledProviderTypes)
+   * turns this gateway's provider type off. Older backends omit it; the
+   * client normalizes that to true.
+   */
+  providerTypeEnabled: boolean;
   createdAt: string;
   updatedAt: string;
+}
+
+/** GET /api/provider-types item. */
+export interface ProviderTypeInfo {
+  providerType: string;
+  /** False when the server configuration turns the type off. */
+  enabled: boolean;
 }
 
 export interface ModelInfo {
@@ -26,7 +41,8 @@ export interface ModelInfo {
 
 export type Credentials = Record<string, string>;
 
-export type RoutingStatus = "reachable" | "unreachable" | "unknown";
+/** "disabled": the gateway or its provider type is off; no probe was sent. */
+export type RoutingStatus = "reachable" | "unreachable" | "unknown" | "disabled";
 
 export interface GatewayRoutingStatus {
   gatewayId: string;
@@ -75,6 +91,8 @@ export interface CreateGatewayConfigurationRequest {
   modelId: string;
   effortLevel: EffortLevel;
   ultraMode: boolean;
+  /** Omitted means enabled. */
+  enabled?: boolean;
   credentials: Credentials;
 }
 
@@ -84,6 +102,8 @@ export interface UpdateGatewayConfigurationRequest {
   modelId?: string;
   effortLevel?: EffortLevel;
   ultraMode?: boolean;
+  /** Omitted keeps the stored value. */
+  enabled?: boolean;
   credentials?: Credentials;
 }
 

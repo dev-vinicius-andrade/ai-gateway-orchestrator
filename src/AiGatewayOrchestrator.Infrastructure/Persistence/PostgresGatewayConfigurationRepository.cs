@@ -56,6 +56,7 @@ internal sealed class PostgresGatewayConfigurationRepository(
         entity.ModelId = configuration.ModelId;
         entity.EffortLevel = configuration.EffortLevel.Value;
         entity.UltraMode = configuration.UltraMode;
+        entity.Enabled = configuration.Enabled;
         entity.CredentialsJson = mapping.ProtectCredentials(configuration);
         entity.UpdatedAt = configuration.UpdatedAt;
 

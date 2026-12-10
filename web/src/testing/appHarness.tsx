@@ -17,7 +17,8 @@ export interface FetchLogEntry {
 }
 
 export interface StubOptions {
-  initialConfigs?: GatewayConfiguration[];
+  /** Fixtures without enabled / providerTypeEnabled default to true. */
+  initialConfigs?: GatewayFixture[];
   models?: ModelInfo[];
   /** Status returned by GET /api/models/{providerType}. */
   modelsStatus?: number;
@@ -64,6 +65,37 @@ export interface StubOptions {
   claudeCodeCopyProblem?: unknown;
   /** When true, POST .../claude-code-copy rejects with a network-level TypeError. */
   rejectClaudeCodeCopy?: boolean;
+  /**
+   * 200 body of GET /api/provider-types. Defaults to every known type
+   * enabled; types listed with enabled false also mark created gateways.
+   */
+  providerTypes?: unknown;
+  /** Error status of GET /api/provider-types (ProblemDetails). */
+  providerTypesStatus?: number;
+  /** Error status of PATCH .../enabled, answered with enabledProblem. */
+  enabledStatus?: number;
+  enabledProblem?: unknown;
+  /** When true, PATCH .../enabled rejects with a network-level TypeError. */
+  rejectEnabled?: boolean;
+}
+
+/** Fixture gateways may predate the enable flags: they default to on. */
+type GatewayFixture = Omit<GatewayConfiguration, "enabled" | "providerTypeEnabled"> &
+  Partial<Pick<GatewayConfiguration, "enabled" | "providerTypeEnabled">>;
+
+function withEnableFlags(config: GatewayFixture): GatewayConfiguration {
+  return { ...config, enabled: config.enabled ?? true, providerTypeEnabled: config.providerTypeEnabled ?? true };
+}
+
+const KNOWN_PROVIDER_TYPES = ["anthropic-subscription", "anthropic-api-key", "api-key"] as const;
+
+function disabledProviderTypes(providerTypes: unknown): Set<string> {
+  if (!Array.isArray(providerTypes)) return new Set();
+  return new Set(
+    providerTypes
+      .filter((item: { enabled?: unknown }) => item?.enabled === false)
+      .map((item: { providerType?: unknown }) => String(item.providerType)),
+  );
 }
 
 const DEFAULT_PROMPT_RESPONSE: PromptResponse = {
@@ -88,8 +120,9 @@ const NOW = "2026-06-01T12:00:00Z";
 export function installFetchStub(options: StubOptions = {}) {
   const log: FetchLogEntry[] = [];
   const store = new Map<string, GatewayConfiguration>(
-    (options.initialConfigs ?? []).map((config) => [config.id, { ...config }]),
+    (options.initialConfigs ?? []).map((config) => [config.id, withEnableFlags(config)]),
   );
+  const typesOff = disabledProviderTypes(options.providerTypes);
   let nextId = 1;
 
   let hangNext = false;
@@ -118,15 +151,51 @@ export function installFetchStub(options: StubOptions = {}) {
         if (options.postStatus !== undefined && options.postStatus >= 400) {
           return jsonResponse(options.postStatus, options.postProblem ?? {});
         }
-        const config: GatewayConfiguration = {
+        const created = body as Omit<GatewayFixture, "id" | "createdAt" | "updatedAt">;
+        const config = withEnableFlags({
           id: `gw-${nextId++}`,
           createdAt: NOW,
           updatedAt: NOW,
-          ...(body as Omit<GatewayConfiguration, "id" | "createdAt" | "updatedAt">),
-        };
+          ...created,
+          providerTypeEnabled: !typesOff.has(created.providerType),
+        });
         store.set(config.id, config);
         return jsonResponse(201, config);
       }
+    }
+
+    if (url === "/api/provider-types" && method === "GET") {
+      if (options.providerTypesStatus !== undefined) {
+        return jsonResponse(options.providerTypesStatus, {
+          status: options.providerTypesStatus,
+          title: "Server error",
+        });
+      }
+      return jsonResponse(
+        200,
+        options.providerTypes ??
+          KNOWN_PROVIDER_TYPES.map((providerType) => ({ providerType, enabled: true })),
+      );
+    }
+
+    const enabledMatch = url.match(/^\/api\/gateway-configurations\/([^/]+)\/enabled$/);
+    if (enabledMatch && method === "PATCH") {
+      const id = decodeURIComponent(enabledMatch[1]);
+      if (options.rejectEnabled) throw new TypeError("Failed to fetch");
+      if (options.enabledStatus !== undefined) {
+        return jsonResponse(options.enabledStatus, options.enabledProblem ?? {});
+      }
+      const current = store.get(id);
+      if (current === undefined) {
+        return jsonResponse(404, { status: 404, title: "Not Found", detail: `Gateway ${id} not found` });
+      }
+      const enabled = (body as { enabled?: unknown } | undefined)?.enabled;
+      if (typeof enabled !== "boolean") {
+        return jsonResponse(400, { status: 400, title: "Bad Request", detail: "enabled is required" });
+      }
+      const updated = { ...current, enabled, updatedAt: NOW };
+      store.set(id, updated);
+      return jsonResponse(200, updated);
     }
 
     const gatewayModelsMatch = url.match(/^\/api\/gateway-configurations\/([^/]+)\/models$/);

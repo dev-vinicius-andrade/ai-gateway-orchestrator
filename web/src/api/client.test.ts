@@ -17,6 +17,8 @@ const gateway: GatewayConfiguration = {
   modelId: "claude-fable-5-2",
   effortLevel: "high",
   ultraMode: false,
+  enabled: true,
+  providerTypeEnabled: true,
   createdAt: "2026-01-01T00:00:00Z",
   updatedAt: "2026-01-02T00:00:00Z",
 };
@@ -488,5 +490,92 @@ describe("HttpApiClient", () => {
       expect(error).toBeInstanceOf(ApiError);
       expect((error as ApiError).message).toBe(detail);
     });
+  });
+});
+
+describe("HttpApiClient: gateway enable switch", () => {
+  const { enabled: _enabled, providerTypeEnabled: _typeEnabled, ...legacyGateway } = gateway;
+
+  it("defaults missing enable flags to true (older backends)", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(jsonResponse([legacyGateway])));
+
+    const [listed] = await client.listGatewayConfigurations();
+    expect(listed.enabled).toBe(true);
+    expect(listed.providerTypeEnabled).toBe(true);
+  });
+
+  it("keeps the flags the server sends", async () => {
+    const off = { ...gateway, enabled: false, providerTypeEnabled: false };
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(jsonResponse(off)));
+
+    await expect(client.getGatewayConfiguration("gw-1")).resolves.toEqual(off);
+  });
+
+  it("rejects a non-boolean enabled flag as a malformed response", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(jsonResponse([{ ...gateway, enabled: "no" }])));
+
+    await expect(client.listGatewayConfigurations()).rejects.toThrow(/unexpected payload/);
+  });
+
+  it("PATCHes the enabled flag and returns the updated gateway", async () => {
+    const off = { ...gateway, enabled: false };
+    const fetchMock = vi.fn().mockResolvedValue(jsonResponse(off));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(client.setGatewayEnabled("gw 1", false)).resolves.toEqual(off);
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toBe("/api/gateway-configurations/gw%201/enabled");
+    expect(init.method).toBe("PATCH");
+    expect(JSON.parse(init.body)).toEqual({ enabled: false });
+  });
+
+  it("surfaces a 404 from the enable PATCH as ApiError with the detail", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(problemResponse({ status: 404, detail: "Gateway gw-9 not found" }, 404)),
+    );
+
+    const error = await client.setGatewayEnabled("gw-9", true).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(ApiError);
+    expect((error as ApiError).status).toBe(404);
+    expect((error as ApiError).message).toBe("Gateway gw-9 not found");
+  });
+
+  it("rejects a malformed enable PATCH response", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(jsonResponse({ ok: true })));
+
+    await expect(client.setGatewayEnabled("gw-1", true)).rejects.toThrow(/unexpected payload/);
+  });
+
+  it("fetches provider types with their server flags", async () => {
+    const types = [
+      { providerType: "anthropic-subscription", enabled: false },
+      { providerType: "anthropic-api-key", enabled: true },
+      { providerType: "api-key", enabled: true },
+    ];
+    const fetchMock = vi.fn().mockResolvedValue(jsonResponse(types));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(client.fetchProviderTypes()).resolves.toEqual(types);
+    expect(fetchMock).toHaveBeenCalledWith("/api/provider-types", expect.anything());
+  });
+
+  it("rejects a malformed provider types payload", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(jsonResponse([{ providerType: "api-key" }])));
+
+    await expect(client.fetchProviderTypes()).rejects.toThrow(/unexpected payload/);
+  });
+
+  it("accepts the disabled routing status with its detail", async () => {
+    const body = {
+      gatewayId: "gw-1",
+      providerType: "anthropic-subscription",
+      status: "disabled",
+      checkedAt: null,
+      detail: "turned off for this gateway",
+    };
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(jsonResponse(body)));
+
+    await expect(client.getGatewayRoutingStatus("gw-1")).resolves.toEqual(body);
   });
 });

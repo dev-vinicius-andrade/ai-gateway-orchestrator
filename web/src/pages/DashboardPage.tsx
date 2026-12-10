@@ -19,16 +19,21 @@ export function statusTone(status: RoutingStatus): StatusBadgeTone {
       // A dead or failed probe is a warning, not a pending state;
       // the in-flight Checking… placeholder keeps the neutral tone.
       return "warn";
+    case "disabled":
+      // Switched off on purpose: muted, not a fault.
+      return "neutral";
   }
 }
 
 function SummaryTiles({
   total,
+  active,
   highestPriorityName,
   highestPriorityValue,
   ultraEnabled,
 }: {
   total: number;
+  active: number;
   highestPriorityName: string | undefined;
   highestPriorityValue: number | undefined;
   ultraEnabled: number;
@@ -38,7 +43,7 @@ function SummaryTiles({
       <div className="dashboard-tile">
         <span className="dashboard-tile__label">{content.tiles.totalGateways}</span>
         <span className="dashboard-tile__value">{total}</span>
-        <span className="dashboard-tile__meta">{content.tiles.totalGatewaysHint}</span>
+        <span className="dashboard-tile__meta">{content.tiles.totalGatewaysHint(active)}</span>
       </div>
       <div className="dashboard-tile">
         <span className="dashboard-tile__label">{content.tiles.highestPriority}</span>
@@ -48,7 +53,11 @@ function SummaryTiles({
             {content.labels.priority} {highestPriorityValue}
           </span>
         ) : null}
-        <span className="dashboard-tile__meta">{content.tiles.highestPriorityHint}</span>
+        <span className="dashboard-tile__meta">
+          {highestPriorityName === undefined
+            ? content.tiles.noActiveGateway
+            : content.tiles.highestPriorityHint}
+        </span>
       </div>
       <div className="dashboard-tile">
         <span className="dashboard-tile__label">{content.tiles.ultraEnabled}</span>
@@ -151,6 +160,7 @@ export function DashboardPage() {
       </div>
       <SummaryTiles
         total={summary?.totalGateways ?? 0}
+        active={summary?.activeGateways ?? 0}
         highestPriorityName={summary?.highestPriority?.name}
         highestPriorityValue={summary?.highestPriority?.priority}
         ultraEnabled={summary?.ultraEnabledCount ?? 0}

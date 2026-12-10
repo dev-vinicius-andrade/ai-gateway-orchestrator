@@ -163,6 +163,19 @@ export function useGatewayConfigs(client: GatewayConfigClient = apiClient) {
     [busyId, client, reload],
   );
 
+  /**
+   * Applies a server copy of one gateway (e.g. after switching it on or off).
+   * The local priority wins: a reorder may still be settling server-side.
+   */
+  const replaceItem = useCallback((updated: GatewayConfiguration) => {
+    setItems(
+      (current) =>
+        current?.map((config) =>
+          config.id === updated.id ? { ...updated, priority: config.priority } : config,
+        ) ?? null,
+    );
+  }, []);
+
   return {
     items,
     isLoading: items === null && state.status !== "error",
@@ -177,5 +190,6 @@ export function useGatewayConfigs(client: GatewayConfigClient = apiClient) {
     moveTop,
     retryLastMove,
     remove,
+    replaceItem,
   };
 }

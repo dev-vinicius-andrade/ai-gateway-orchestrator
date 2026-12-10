@@ -31,8 +31,10 @@ public sealed class RoutingEngineHistoryTests
             .Returns(callInfo => callInfo.ArgAt<IReadOnlyList<ChatMessage>>(0));
     }
 
+    private string? _enabledProviderTypes;
+
     private RoutingEngine CreateSut() =>
-        new(_repository, _providers, _summarizer, _historyStore, TimeProvider.System, NullLogger<RoutingEngine>.Instance);
+        new(_repository, _providers, TestProviderTypePolicies.Create(_enabledProviderTypes), _summarizer, _historyStore, TimeProvider.System, NullLogger<RoutingEngine>.Instance);
 
     private static GatewayPrompt CreatePrompt() =>
         new("secret prompt text", [new ChatMessage("user", "secret prompt text")], "model-1", EffortLevel.Medium, false);
@@ -90,6 +92,25 @@ public sealed class RoutingEngineHistoryTests
         Assert.Equal(TimeSpan.Zero, entry.OccurredAt.Offset);
         var attempt = Assert.Single(entry.Attempts);
         Assert.Equal(new RoutingAttempt(1, config.Id, "Primary", "openai", true, null), attempt);
+    }
+
+    [Fact]
+    public async Task RouteAsync_InactiveGateways_NeverAppearInTheAttempts()
+    {
+        _enabledProviderTypes = "openai";
+        var turnedOff = CreateConfig("openai", 1, "TurnedOff");
+        turnedOff.Disable();
+        var typeDisabled = CreateConfig("anthropic", 2, "TypeDisabled");
+        var active = CreateConfig("openai", 3, "Active");
+        UseConfigurations(turnedOff, typeDisabled, active);
+        AddProvider("anthropic", new GatewayResponse("wrong", "claude", 1));
+        AddProvider("openai", new GatewayResponse("answer", "gpt-4o", 5));
+
+        await CreateSut().RouteAsync(CreatePrompt());
+
+        var entry = Assert.Single(_recorded);
+        var attempt = Assert.Single(entry.Attempts);
+        Assert.Equal(new RoutingAttempt(1, active.Id, "Active", "openai", true, null), attempt);
     }
 
     [Fact]

@@ -55,6 +55,53 @@ public sealed class PostgresGatewayConfigurationRepositoryTests : IDisposable
         Assert.Equal(configuration.UltraMode, retrieved.UltraMode);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AddAsync_PersistsTheEnabledSwitch(bool enabled)
+    {
+        var configuration = GatewayConfiguration.Create(
+            "switch", "api-key", Priority.From(1), "m", EffortLevel.Medium, false, new Dictionary<string, string>(), enabled);
+
+        await _repository.AddAsync(configuration);
+        _context.ChangeTracker.Clear();
+
+        var retrieved = await _repository.GetByIdAsync(configuration.Id);
+        Assert.Equal(enabled, retrieved!.Enabled);
+    }
+
+    [Fact]
+    public async Task UpdateAsync_PersistsDisableAndEnable()
+    {
+        var configuration = CreateTestConfiguration("switch", "api-key", 1);
+        await _repository.AddAsync(configuration);
+
+        configuration.Disable();
+        await _repository.UpdateAsync(configuration);
+        _context.ChangeTracker.Clear();
+        Assert.False((await _repository.GetByIdAsync(configuration.Id))!.Enabled);
+
+        configuration.Enable();
+        await _repository.UpdateAsync(configuration);
+        _context.ChangeTracker.Clear();
+        Assert.True((await _repository.GetByIdAsync(configuration.Id))!.Enabled);
+    }
+
+    [Fact]
+    public async Task RowInsertedWithoutTheEnabledColumn_ReadsAsEnabled()
+    {
+        var id = Guid.NewGuid();
+        var now = DateTimeOffset.UtcNow;
+        await _context.Database.ExecuteSqlAsync(
+            $"""INSERT INTO "GatewayConfigurations" ("Id", "Name", "ProviderType", "Priority", "ModelId", "EffortLevel", "UltraMode", "CredentialsJson", "CreatedAt", "UpdatedAt") VALUES ({id}, 'legacy', 'api-key', 1, 'm', 'medium', 0, '[]', {now}, {now})""");
+
+        var columnDefault = await _context.Database
+            .SqlQueryRaw<bool>("""SELECT "Enabled" AS "Value" FROM "GatewayConfigurations" WHERE "Name" = 'legacy'""")
+            .SingleAsync();
+
+        Assert.True(columnDefault);
+    }
+
     [Fact]
     public async Task GetByIdAsync_ReturnsNull_WhenNotFound()
     {

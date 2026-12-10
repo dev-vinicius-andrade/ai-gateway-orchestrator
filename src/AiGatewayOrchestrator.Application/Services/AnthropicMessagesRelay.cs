@@ -16,8 +16,9 @@ namespace AiGatewayOrchestrator.Application.Services;
 
 /// <summary>
 /// Anthropic-compatible <c>/v1/messages</c> relay for clients such as Claude Code, which send
-/// the whole conversation on every turn: the request goes to the Anthropic gateways
+/// the whole conversation on every turn: the request goes to the active Anthropic gateways
 /// (<c>anthropic-subscription</c> and <c>anthropic-api-key</c>) in priority order, unchanged except for auth, model and a default effort.
+/// Inactive gateways (turned off, or their provider type disabled in the server configuration) are skipped.
 /// <list type="bullet">
 /// <item>A gateway that fails before replying (network error, timeout, 401/403/404/408/409/429,
 /// 5xx, 529) is replaced by the next one with the same body. 400 and 413 go back verbatim.</item>
@@ -29,6 +30,7 @@ namespace AiGatewayOrchestrator.Application.Services;
 /// </summary>
 public sealed class AnthropicMessagesRelay(
     IGatewayConfigurationRepository configurationRepository,
+    IProviderTypePolicy providerTypePolicy,
     IAnthropicMessagesUpstream upstream,
     IRoutingHistoryStore historyStore,
     IOptions<MessagesRelayOptions> options,
@@ -73,14 +75,30 @@ public sealed class AnthropicMessagesRelay(
     private async Task<GatewaySelection> SelectGatewaysAsync(CancellationToken cancellationToken)
     {
         var configurations = await configurationRepository.GetAllOrderedByPriorityAsync(cancellationToken);
-        var anthropicGateways = configurations.Where(IsAnthropicGateway).ToList();
-        LogSkippedGateways(configurations.Except(anthropicGateways));
+        var activeGateways = configurations.Where(IsActive).ToList();
+        var anthropicGateways = activeGateways.Where(IsAnthropicGateway).ToList();
+        LogInactiveGateways(configurations.Except(activeGateways));
+        LogSkippedGateways(activeGateways.Except(anthropicGateways));
 
-        return new GatewaySelection(anthropicGateways, ConfiguredAny: configurations.Count > 0);
+        return new GatewaySelection(
+            anthropicGateways,
+            ConfiguredAny: configurations.Count > 0,
+            DisabledAnthropicCount: configurations.Count(configuration => IsAnthropicGateway(configuration) && !IsActive(configuration)));
     }
+
+    private bool IsActive(GatewayConfiguration configuration) => providerTypePolicy.IsActive(configuration);
 
     private static bool IsAnthropicGateway(GatewayConfiguration configuration) =>
         AnthropicProviderTypes.IsAnthropic(configuration.ProviderType);
+
+    private void LogInactiveGateways(IEnumerable<GatewayConfiguration> inactive)
+    {
+        foreach (var configuration in inactive)
+            logger.LogDebug(
+                "Messages relay skips gateway {GatewayName}: inactive ({GatewayActivity})",
+                configuration.Name,
+                providerTypePolicy.ActivityOf(configuration));
+    }
 
     private void LogSkippedGateways(IEnumerable<GatewayConfiguration> skipped)
     {
@@ -393,13 +411,19 @@ public sealed class AnthropicMessagesRelay(
         }
     }
 
-    private sealed record GatewaySelection(IReadOnlyList<GatewayConfiguration> Gateways, bool ConfiguredAny)
+    private sealed record GatewaySelection(IReadOnlyList<GatewayConfiguration> Gateways, bool ConfiguredAny, int DisabledAnthropicCount)
     {
-        public string UnavailableMessage => ConfiguredAny
-            ? $"No Anthropic gateway is configured. The Messages relay only uses {AnthropicGatewayTypes} gateways."
-            : $"No gateway configurations exist. Configure at least one {AnthropicGatewayTypes} gateway.";
+        public string UnavailableMessage => (ConfiguredAny, DisabledAnthropicCount) switch
+        {
+            (false, _) => $"No gateway configurations exist. Configure at least one {AnthropicGatewayTypes} gateway.",
+            (true, 0) => $"No Anthropic gateway is configured. The Messages relay only uses {AnthropicGatewayTypes} gateways.",
+            (true, _) => $"No active Anthropic gateway: {DescribeDisabled(DisabledAnthropicCount)}. The Messages relay only uses {AnthropicGatewayTypes} gateways.",
+        };
 
         private static string AnthropicGatewayTypes => string.Join(" or ", AnthropicProviderTypes.All);
+
+        private static string DescribeDisabled(int count) =>
+            count == 1 ? "1 Anthropic gateway is disabled" : $"{count} Anthropic gateways are disabled";
     }
 
     /// <summary>

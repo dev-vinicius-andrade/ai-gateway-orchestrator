@@ -20,7 +20,8 @@ internal sealed class GatewayConfigurationMapping(GatewayCredentialsProtector cr
             entity.UltraMode,
             credentialsProtector.Unprotect(entity.Id, entity.CredentialsJson),
             entity.CreatedAt,
-            entity.UpdatedAt);
+            entity.UpdatedAt,
+            entity.Enabled);
 
     public GatewayConfigurationEntity ToEntity(GatewayConfiguration configuration) =>
         new()
@@ -32,6 +33,7 @@ internal sealed class GatewayConfigurationMapping(GatewayCredentialsProtector cr
             ModelId = configuration.ModelId,
             EffortLevel = configuration.EffortLevel.Value,
             UltraMode = configuration.UltraMode,
+            Enabled = configuration.Enabled,
             CredentialsJson = ProtectCredentials(configuration),
             CreatedAt = configuration.CreatedAt,
             UpdatedAt = configuration.UpdatedAt,

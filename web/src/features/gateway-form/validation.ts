@@ -22,6 +22,8 @@ export interface GatewayFormValues {
   modelId: string;
   effortLevel: EffortLevel;
   ultraMode: boolean;
+  /** The per-gateway switch; new gateways start on. */
+  enabled: boolean;
   credentials: Credentials;
 }
 
@@ -42,6 +44,7 @@ export function makeInitialValues(priority = 1): GatewayFormValues {
     modelId: "",
     effortLevel: "medium",
     ultraMode: false,
+    enabled: true,
     credentials: {},
   };
 }
@@ -53,6 +56,7 @@ export function valuesFromConfig(config: {
   modelId: string;
   effortLevel: EffortLevel;
   ultraMode: boolean;
+  enabled: boolean;
 }): GatewayFormValues {
   return {
     name: config.name,
@@ -61,6 +65,7 @@ export function valuesFromConfig(config: {
     modelId: config.modelId,
     effortLevel: config.effortLevel,
     ultraMode: config.ultraMode,
+    enabled: config.enabled,
     // Credentials are write-only: never prefill from the server.
     credentials: {},
   };

@@ -7,6 +7,7 @@ import type {
   GatewayConfiguration,
 } from "../../api/types";
 import { StatusBadge, type StatusBadgeTone } from "../../components/StatusBadge";
+import { GatewayActivityBadges } from "../gateway-list/GatewayActivityBadges";
 import { compatibilityContent as content } from "./content";
 import type { CopyState, GatewayCheckState } from "./useCompatibility";
 
@@ -105,7 +106,10 @@ export function CompatibilityCard({ gateway, check, onRun, onCreateCopy }: Compa
   return (
     <li className="dashboard-card" aria-busy={running} aria-label={gateway.name}>
       <div className="dashboard-card__header">
-        <h2 className="dashboard-card__name">{gateway.name}</h2>
+        <div className="compat-card__title">
+          <h2 className="dashboard-card__name">{gateway.name}</h2>
+          <GatewayActivityBadges gateway={gateway} />
+        </div>
         {verdict ? (
           <StatusBadge tone={VERDICT_TONE[verdict]}>{content.verdict[verdict]}</StatusBadge>
         ) : null}

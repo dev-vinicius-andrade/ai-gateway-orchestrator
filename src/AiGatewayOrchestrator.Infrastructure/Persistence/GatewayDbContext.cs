@@ -38,6 +38,9 @@ public sealed class GatewayDbContext(DbContextOptions<GatewayDbContext> options)
         entity.Property(e => e.ModelId).HasMaxLength(GatewayConfiguration.MaxModelIdLength).IsRequired();
         entity.Property(e => e.EffortLevel).HasMaxLength(32).IsRequired();
         entity.Property(e => e.CredentialsJson).IsRequired();
+        // Existing rows become enabled. The sentinel is true so EF sends an explicit false on
+        // insert (with the CLR default false as sentinel, a false would be replaced by the default).
+        entity.Property(e => e.Enabled).HasDefaultValue(true).HasSentinel(true);
 
         entity.HasIndex(e => e.Priority);
     }

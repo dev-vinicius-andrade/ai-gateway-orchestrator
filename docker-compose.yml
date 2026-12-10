@@ -36,6 +36,7 @@ services:
       MessagesRelay__StreamIdleTimeoutSeconds: ${MessagesRelay__StreamIdleTimeoutSeconds:-120}
       MessagesRelay__CompleteReplyTimeoutSeconds: ${MessagesRelay__CompleteReplyTimeoutSeconds:-600}
       GatewayCompatibility__CheckTimeout: ${GatewayCompatibility__CheckTimeout:-00:00:30}
+      Gateways__EnabledProviderTypes: ${Gateways__EnabledProviderTypes:-}
     volumes:
       - dpkeys:/keys
     depends_on:

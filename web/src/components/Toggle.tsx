@@ -3,14 +3,20 @@ export interface ToggleProps {
   onChange(v: boolean): void;
   label: string;
   disabled?: boolean;
+  /** Exposes the control as role="switch" instead of a checkbox. */
+  asSwitch?: boolean;
+  /** Accessible name when the visible label alone is ambiguous (e.g. one per list row). */
+  accessibleName?: string;
 }
 
-export function Toggle({ checked, onChange, label, disabled }: ToggleProps) {
+export function Toggle({ checked, onChange, label, disabled, asSwitch, accessibleName }: ToggleProps) {
   return (
     <label className="toggle">
       <input
         type="checkbox"
         className="toggle__input"
+        role={asSwitch ? "switch" : undefined}
+        aria-label={accessibleName}
         checked={checked}
         disabled={disabled}
         onChange={(event) => onChange(event.target.checked)}

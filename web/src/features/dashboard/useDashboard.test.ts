@@ -30,6 +30,8 @@ function config(name: string, priority: number, ultraMode = false, updatedAt = "
     modelId: "claude-fable-5-2",
     effortLevel: "medium",
     ultraMode,
+    enabled: true,
+    providerTypeEnabled: true,
     createdAt: "2026-01-01T00:00:00Z",
     updatedAt,
   };
@@ -69,6 +71,28 @@ describe("summarize", () => {
     expect(summary.totalGateways).toBe(0);
     expect(summary.highestPriority).toBeUndefined();
     expect(summary.ultraEnabledCount).toBe(0);
+  });
+
+  it("counts active gateways and picks the highest-priority active one", () => {
+    const configs = [
+      { ...config("alpha", 1), enabled: false },
+      { ...config("beta", 2), providerTypeEnabled: false },
+      config("gamma", 3),
+      config("delta", 4),
+    ];
+
+    const summary = summarize(configs);
+
+    expect(summary.totalGateways).toBe(4);
+    expect(summary.activeGateways).toBe(2);
+    expect(summary.highestPriority?.name).toBe("gamma");
+  });
+
+  it("has no highest priority gateway when none is active", () => {
+    const summary = summarize([{ ...config("alpha", 1), enabled: false }]);
+
+    expect(summary.activeGateways).toBe(0);
+    expect(summary.highestPriority).toBeUndefined();
   });
 });
 

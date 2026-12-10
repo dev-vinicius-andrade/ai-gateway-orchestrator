@@ -105,18 +105,23 @@ ASP.NET configuration keys map to environment variables with `__` as the section
 | `MessagesRelay__FirstEventTimeoutSeconds` | API | `60` | `/v1/messages` relay: seconds a gateway may take to send response headers and the first event of a streamed reply before the relay fails over. |
 | `MessagesRelay__CompleteReplyTimeoutSeconds` | API | `600` | `/v1/messages` relay: seconds a non-streamed call (`"stream": false`, `count_tokens`) may take for the whole reply before the relay fails over. |
 | `MessagesRelay__StreamIdleTimeoutSeconds` | API | `120` | `/v1/messages` relay: longest silence, in seconds, between two events of a streamed reply (`ping` events count) before the gateway is treated as dead. |
+| `Gateways__EnabledProviderTypes` | API | empty | Comma-separated provider types the server may use, e.g. `anthropic-api-key,api-key` (case-insensitive, spaces ignored). Empty or unset enables every type. Gateways of a type left out stay stored and editable but are inactive (see [Active gateways](#active-gateways)). A name that is not a known provider type stops the API at startup with a message listing the known types. |
 
 The compose file reads all of these from the shell or from a `.env` file next to `docker-compose.yml`. Keep `.env` out of version control.
 
 ## Provider types and credentials
 
-A gateway configuration has a `providerType`, which is set when it is created, must be one of the types below and cannot be changed later, and a credentials map. Name (max 256 characters), provider type (128) and model id (256) must not be blank; invalid input returns 400. Gateways with the same priority are tried oldest first. Credentials are write-only: the API never returns them, and sending empty credentials on update deletes the stored ones.
+A gateway configuration has a `providerType`, which is set when it is created, must be one of the types below and cannot be changed later, and a credentials map. Name (max 256 characters), provider type (128) and model id (256) must not be blank; invalid input returns 400. Gateways with the same priority are tried oldest first. Each gateway has an `enabled` switch (default `true`; optional on create and update, where omitting it keeps the stored value). Credentials are write-only: the API never returns them, and sending empty credentials on update deletes the stored ones.
 
 | `providerType` | Credential keys | Behaviour |
 | --- | --- | --- |
 | `anthropic-subscription` | `oauthAccessToken` | Calls `https://api.anthropic.com/v1/messages` (base URL: `AnthropicGateway__BaseUrl`) with the token as a Bearer token. Models are listed from `https://api.anthropic.com/v1/models` with the gateway's own token; without a token the fixed list (Claude Fable 5.2, Opus 5.5, Sonnet 5.5, Haiku 5.5) is shown. Effort is passed through as `low`/`medium`/`high`/`max`. |
 | `anthropic-api-key` | `apiKey`, `baseUrl` (optional) | Same as `anthropic-subscription`, but authenticates with an Anthropic API key (pay per token, e.g. company billing) sent as `x-api-key`, without the OAuth beta. With a `baseUrl` (absolute http(s) URL) it calls an Anthropic-compatible service instead, at `{baseUrl}/v1/messages` and `{baseUrl}/v1/models` (prompts, model listing and the `/v1/messages` relay), and sends the key both as `x-api-key` and as `Authorization: Bearer`, since such services differ on which one they read. An invalid `baseUrl` makes every call to that gateway fail without sending anything. `anthropic-subscription` ignores `baseUrl`: subscription tokens only ever go to Anthropic. |
 | `api-key` | `baseUrl`, `apiKey` | Calls `{baseUrl}/v1/chat/completions` on any OpenAI-compatible service with the key as a Bearer token. Models come from `{baseUrl}/v1/models` of that gateway; `ApiKeyGateway__BaseUrl` is only used when listing by provider type, before a gateway exists. Effort `max` is sent as `high`. |
+
+### Active gateways
+
+A gateway is **active** when its own `enabled` switch is on **and** its provider type is enabled by `Gateways__EnabledProviderTypes`. Only active gateways are used by prompt routing (`POST /api/prompts`), the Claude Code relay (`POST /v1/messages` and `count_tokens`) and the status probe; inactive ones never appear in the routing history attempts. Compatibility checks run on any gateway, so a gateway can be checked before it is turned on. Every configuration response carries both flags: `enabled` (the gateway's switch) and `providerTypeEnabled` (the server configuration).
 
 ## API
 
@@ -129,12 +134,14 @@ All `/api/*` endpoints require `X-Api-Key: <Auth:ApiKey>`. `GET /healthz` does n
 | `POST /api/gateway-configurations` | Create a configuration. |
 | `PUT /api/gateway-configurations/{id}` | Update a configuration. |
 | `DELETE /api/gateway-configurations/{id}` | Delete a configuration. |
-| `GET /api/gateway-configurations/{id}/status` | Probes the gateway with its own credentials: `reachable`, `unreachable` or `unknown`, plus a short `detail` on failure. |
+| `PATCH /api/gateway-configurations/{id}/enabled` | Turns one gateway on or off without touching its other settings. Body `{ "enabled": false }`. 200 with the updated configuration; 400 when `enabled` is missing or not a boolean; 404 when the gateway does not exist. |
+| `GET /api/gateway-configurations/{id}/status` | Probes the gateway with its own credentials: `reachable`, `unreachable` or `unknown`, plus a short `detail` on failure. An inactive gateway is not probed: `disabled`, with `detail` `turned off for this gateway` or `provider type <type> is disabled in the server configuration` (the provider type reason wins when both apply). |
 | `GET /api/gateway-configurations/{id}/models` | Models available with that gateway's stored credentials. |
 | `POST /api/gateway-configurations/{id}/compatibility` | Runs three protocol checks with the gateway's stored credentials and model, one after another, each with its own deadline (`GatewayCompatibility__CheckTimeout`, 30 s): `openai-chat` (`{baseUrl}/v1/chat/completions`, `api-key` gateways only, `skipped` for Anthropic types), `anthropic-messages` (`/v1/messages`, not streamed) and `anthropic-stream` (`/v1/messages` streamed, as Claude Code uses it). Each check reports `outcome` (`passed`, `failed`, `skipped`), `httpStatus`, `durationMs` and a short `detail` that never contains a credential. `claudeCode.verdict` is `ready` (an Anthropic gateway whose stream works), `convertible` (an `api-key` gateway whose service streams in the Anthropic format: create a Claude Code copy) or `unsupported`, with a `message` for the user. 404 when the gateway does not exist. |
 | `POST /api/gateway-configurations/{id}/claude-code-copy` | Creates an `anthropic-api-key` copy of an `api-key` gateway, named `{name} (Claude Code)`, with the same model, effort, ultra mode, `baseUrl` and `apiKey` (copied server-side), placed last in priority. 201 with the new configuration and a `Location` header; 400 for any other source type; 404 when the gateway does not exist. |
 | `GET /api/models/{providerType}` | Available models for a provider type. |
-| `POST /api/prompts` | Route a prompt through the gateways in priority order. |
+| `GET /api/provider-types` | Every registered provider type with its server-side flag, in a fixed order: `[{ "providerType": "anthropic-subscription", "enabled": false }, { "providerType": "anthropic-api-key", "enabled": true }, { "providerType": "api-key", "enabled": true }]`. |
+| `POST /api/prompts` | Route a prompt through the active gateways in priority order. |
 | `GET /api/routing-history?limit=50` | Recent routed prompts, newest first, with every gateway attempt (limit 1-200; omitted or empty means 50). Prompt and response text are not stored. |
 | `POST /v1/messages` | Anthropic-compatible Messages API relay (streamed or not), see [Use with Claude Code](#use-with-claude-code). |
 | `POST /v1/messages/count_tokens` | Anthropic-compatible token counting, relayed with failover. |
@@ -151,7 +158,7 @@ curl -s http://localhost:8080/api/prompts \
   -d '{ "messages": [ { "role": "user", "content": "Summarize the CAP theorem in two sentences." } ] }'
 ```
 
-Response (errors are ProblemDetails: 400 invalid conversation, 502 every gateway failed, 503 no gateway configured):
+Response (errors are ProblemDetails: 400 invalid conversation, 502 every gateway failed, 503 no active gateway; when gateways exist but all are inactive the `detail` says so, e.g. `No active gateway: 2 gateways are disabled.`):
 
 ```json
 {
@@ -172,7 +179,7 @@ Through the web container (`http://localhost:3000/api/prompts`) the header is no
 
 ## Failover and context summarization
 
-1. The API loads every gateway configuration ordered by priority (1 is highest).
+1. The API loads every active gateway configuration (see [Active gateways](#active-gateways)) ordered by priority (1 is highest).
 2. It sends the prompt to the first gateway, using that gateway's model, effort level and ultra mode.
 3. If the call fails (an HTTP error, a timeout, missing credentials, an empty reply or an unreachable host), the conversation is rebuilt before it goes to the next gateway. The caller's own system messages always stay first, followed by a system message stating which provider failed:
    - If `Summarization__BaseUrl`, `Summarization__ApiKey` and `Summarization__Model` are all set, an AI summary of the transcript is added as a system message, followed by the latest user message unchanged.
@@ -193,10 +200,10 @@ claude
 
 How a call is relayed:
 
-- Claude Code sends the whole conversation (tool calls and results included) on every turn. The gateway forwards the request body unchanged to the Anthropic gateways (`anthropic-subscription` and `anthropic-api-key`, mixed freely) in priority order, except that `model` becomes the gateway's configured model and, when the request sets no `output_config.effort`, the gateway's effort level is added. Each gateway authenticates with its own credential (subscription OAuth token or Anthropic API key); the client's key is never forwarded. `anthropic-version` and `anthropic-beta` are passed through (the OAuth beta is added for subscription gateways and removed for API-key gateways).
+- Claude Code sends the whole conversation (tool calls and results included) on every turn. The gateway forwards the request body unchanged to the active Anthropic gateways (`anthropic-subscription` and `anthropic-api-key`, mixed freely; see [Active gateways](#active-gateways)) in priority order, except that `model` becomes the gateway's configured model and, when the request sets no `output_config.effort`, the gateway's effort level is added. Each gateway authenticates with its own credential (subscription OAuth token or Anthropic API key); the client's key is never forwarded. `anthropic-version` and `anthropic-beta` are passed through (the OAuth beta is added for subscription gateways and removed for API-key gateways).
 - **Failover before the reply starts**: on a network error, a timeout (`MessagesRelay__FirstEventTimeoutSeconds` for streamed calls, `MessagesRelay__CompleteReplyTimeoutSeconds` for non-streamed ones) or HTTP 401, 403, 404, 408, 409, 429, 5xx or 529, the same request goes to the next gateway. HTTP 400 and 413 describe the request itself and are returned to the client unchanged.
 - **Mid-stream takeover**: if a gateway dies while streaming (connection lost, an upstream `error` event, no event for `MessagesRelay__StreamIdleTimeoutSeconds`), the client's stream stays open and the next gateway continues the same reply. It receives the conversation plus the content already delivered and an instruction to continue where it stopped; the client sees one message with one `message_start` and one `message_stop`, and text interrupted mid-sentence continues in the same block. If the gateway had already sent its final `message_delta` (only `message_stop` was missing), the reply is complete and is ended right there with that gateway's stop reason. If a tool call had already been delivered, the message is ended right there with `stop_reason: "tool_use"` (Claude Code runs the tool and sends the next turn normally).
-- Errors produced by the gateway itself use Anthropic's error shape: 503 `api_error` when no Anthropic gateway is configured, 529 `overloaded_error` (naming each gateway and why it failed) when every gateway failed. If every gateway fails after the stream started, the stream ends with an `error` event.
+- Errors produced by the gateway itself use Anthropic's error shape: 503 `api_error` when no active Anthropic gateway exists (the message says how many Anthropic gateways are disabled, if any), 529 `overloaded_error` (naming each gateway and why it failed) when every gateway failed. If every gateway fails after the stream started, the stream ends with an `error` event.
 - Every `/v1/messages` call gets a routing history entry (no prompt or response content). `count_tokens` calls are not recorded.
 
 Limits:

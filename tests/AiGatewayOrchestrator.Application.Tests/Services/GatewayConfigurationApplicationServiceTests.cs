@@ -15,7 +15,10 @@ public sealed class GatewayConfigurationApplicationServiceTests
     private readonly IGatewayConfigurationRepository _repository = Substitute.For<IGatewayConfigurationRepository>();
     private readonly List<IGatewayProvider> _providers = [];
 
-    private GatewayConfigurationApplicationService CreateSut() => new(_repository, _providers);
+    private string? _enabledProviderTypes;
+
+    private GatewayConfigurationApplicationService CreateSut() =>
+        new(_repository, _providers, TestProviderTypePolicies.Create(_enabledProviderTypes, _providers));
 
     private IGatewayProvider AddProvider(string providerType)
     {
@@ -409,5 +412,151 @@ public sealed class GatewayConfigurationApplicationServiceTests
         await Assert.ThrowsAsync<GatewayNotFoundException>(() => CreateSut().CreateClaudeCodeCopyAsync(Guid.CreateVersion7()));
 
         await _repository.DidNotReceiveWithAnyArgs().AddAsync(default!, default);
+    }
+
+    // ---- enabled switch and provider type flag ------------------------------------------
+
+    private void CaptureAdds() =>
+        _repository.AddAsync(Arg.Any<GatewayConfiguration>(), Arg.Any<CancellationToken>())
+            .Returns(callInfo => callInfo.ArgAt<GatewayConfiguration>(0));
+
+    private GatewayConfiguration StoreEntity(string providerType = "openai")
+    {
+        var entity = CreateEntity(providerType: providerType);
+        _repository.GetByIdAsync(entity.Id, Arg.Any<CancellationToken>()).Returns(entity);
+        return entity;
+    }
+
+    [Fact]
+    public async Task CreateAsync_WithoutEnabled_CreatesAnEnabledGateway()
+    {
+        AddProvider("openai");
+        CaptureAdds();
+
+        var result = await CreateSut().CreateAsync(ValidCreateRequest());
+
+        Assert.True(result.Enabled);
+        Assert.True(result.ProviderTypeEnabled);
+        await _repository.Received(1).AddAsync(Arg.Is<GatewayConfiguration>(c => c.Enabled), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task CreateAsync_EnabledFalse_CreatesADisabledGateway()
+    {
+        AddProvider("openai");
+        CaptureAdds();
+        var request = ValidCreateRequest();
+        request.Enabled = false;
+
+        var result = await CreateSut().CreateAsync(request);
+
+        Assert.False(result.Enabled);
+        await _repository.Received(1).AddAsync(Arg.Is<GatewayConfiguration>(c => !c.Enabled), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task CreateAsync_ProviderTypeDisabledInServerConfiguration_IsStillCreatedAndReported()
+    {
+        AddProvider("openai");
+        AddProvider("api-key");
+        _enabledProviderTypes = "api-key";
+        CaptureAdds();
+
+        var result = await CreateSut().CreateAsync(ValidCreateRequest());
+
+        Assert.True(result.Enabled);
+        Assert.False(result.ProviderTypeEnabled);
+    }
+
+    [Fact]
+    public async Task UpdateAsync_WithoutEnabled_KeepsTheStoredSwitch()
+    {
+        var entity = StoreEntity();
+        entity.Disable();
+
+        var result = await CreateSut().UpdateAsync(entity.Id, new UpdateGatewayConfigurationRequest { Name = "renamed" });
+
+        Assert.False(result.Enabled);
+        Assert.False(entity.Enabled);
+    }
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public async Task UpdateAsync_WithEnabled_AppliesIt(bool stored, bool requested)
+    {
+        var entity = StoreEntity();
+        if (!stored)
+            entity.Disable();
+
+        var result = await CreateSut().UpdateAsync(entity.Id, new UpdateGatewayConfigurationRequest { Enabled = requested });
+
+        Assert.Equal(requested, result.Enabled);
+        await _repository.Received(1).UpdateAsync(Arg.Is<GatewayConfiguration>(c => c.Enabled == requested), Arg.Any<CancellationToken>());
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SetEnabledAsync_SavesTheSwitchAndKeepsOtherSettings(bool enabled)
+    {
+        var entity = StoreEntity();
+        if (enabled)
+            entity.Disable();
+
+        var result = await CreateSut().SetEnabledAsync(entity.Id, enabled);
+
+        Assert.Equal(enabled, result.Enabled);
+        Assert.Equal(entity.Name, result.Name);
+        Assert.Equal(entity.ModelId, result.ModelId);
+        await _repository.Received(1).UpdateAsync(Arg.Is<GatewayConfiguration>(c => c.Enabled == enabled), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task SetEnabledAsync_UnknownId_ThrowsNotFoundAndDoesNotSave()
+    {
+        await Assert.ThrowsAsync<GatewayNotFoundException>(() => CreateSut().SetEnabledAsync(Guid.CreateVersion7(), false));
+
+        await _repository.DidNotReceiveWithAnyArgs().UpdateAsync(default!, default);
+    }
+
+    [Fact]
+    public async Task GetAllAsync_ReportsTheProviderTypeFlagPerGateway()
+    {
+        _enabledProviderTypes = "API-KEY";
+        _repository.GetAllOrderedByPriorityAsync(Arg.Any<CancellationToken>())
+            .Returns(new List<GatewayConfiguration> { CreateEntity(providerType: "api-key"), CreateEntity(providerType: "anthropic-subscription") });
+
+        var results = await CreateSut().GetAllAsync();
+
+        Assert.True(results[0].ProviderTypeEnabled);
+        Assert.False(results[1].ProviderTypeEnabled);
+        Assert.All(results, result => Assert.True(result.Enabled));
+    }
+
+    [Fact]
+    public async Task GetByIdAsync_ReportsADisabledProviderType()
+    {
+        _enabledProviderTypes = "api-key";
+        var entity = StoreEntity("anthropic-subscription");
+
+        var result = await CreateSut().GetByIdAsync(entity.Id);
+
+        Assert.False(result.ProviderTypeEnabled);
+    }
+
+    [Fact]
+    public async Task CreateClaudeCodeCopyAsync_ReturnsAnEnabledCopyWithTheProviderTypeFlag()
+    {
+        AddProvider("anthropic-api-key");
+        _enabledProviderTypes = "api-key";
+        var source = StoreApiKeyGateway();
+        StoreAllPriorities(1);
+        CaptureAdds();
+
+        var response = await CreateSut().CreateClaudeCodeCopyAsync(source.Id);
+
+        Assert.True(response.Enabled);
+        Assert.False(response.ProviderTypeEnabled);
     }
 }

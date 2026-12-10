@@ -1,6 +1,7 @@
 using System.Net;
 using AiGatewayOrchestrator.Application.DTOs;
 using AiGatewayOrchestrator.Application.Interfaces;
+using AiGatewayOrchestrator.Application.Models;
 using AiGatewayOrchestrator.Domain.Entities;
 using AiGatewayOrchestrator.Domain.Exceptions;
 using AiGatewayOrchestrator.Domain.Interfaces;
@@ -9,20 +10,28 @@ namespace AiGatewayOrchestrator.Application.Services;
 
 /// <summary>
 /// Probes a configured gateway by listing its models with the configuration's own
-/// credentials. Status values (reachable / unreachable / unknown) are a frontend contract;
-/// <see cref="GatewayRoutingStatusResponse.Detail"/> explains failures without secrets.
+/// credentials. Status values (reachable / unreachable / unknown / disabled) are a frontend
+/// contract; <see cref="GatewayRoutingStatusResponse.Detail"/> explains failures without secrets.
+/// An inactive gateway is reported as disabled without any outbound call.
 /// </summary>
 public sealed class GatewayRoutingStatusService(
     IGatewayConfigurationRepository repository,
-    IEnumerable<IGatewayProvider> providers) : IGatewayRoutingStatusService
+    IEnumerable<IGatewayProvider> providers,
+    IProviderTypePolicy providerTypePolicy) : IGatewayRoutingStatusService
 {
     private const string Reachable = "reachable";
     private const string Unreachable = "unreachable";
     private const string Unknown = "unknown";
+    private const string Disabled = "disabled";
 
     public async Task<GatewayRoutingStatusResponse> GetStatusAsync(Guid gatewayId, CancellationToken cancellationToken = default)
     {
         var configuration = await FetchConfigurationOrThrowAsync(gatewayId, cancellationToken);
+        var activity = providerTypePolicy.ActivityOf(configuration);
+
+        if (activity != GatewayActivity.Active)
+            return Respond(configuration, Disabled, checkedAt: null, DescribeInactivity(activity, configuration.ProviderType));
+
         var provider = ResolveProvider(configuration.ProviderType);
 
         if (provider is null)
@@ -52,6 +61,12 @@ public sealed class GatewayRoutingStatusService(
             return Respond(configuration, Unreachable, DateTimeOffset.UtcNow, DescribeFailure(ex));
         }
     }
+
+    private static string DescribeInactivity(GatewayActivity activity, string providerType) => activity switch
+    {
+        GatewayActivity.ProviderTypeDisabled => $"provider type {providerType} is disabled in the server configuration",
+        _ => "turned off for this gateway",
+    };
 
     // Provider exception messages are credential-free by contract; anything else is
     // reported generically because its message may carry hosts, URLs or secrets.

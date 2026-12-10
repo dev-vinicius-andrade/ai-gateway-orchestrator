@@ -17,6 +17,8 @@ const primary: GatewayConfiguration = {
   modelId: "model-a",
   effortLevel: "high",
   ultraMode: false,
+  enabled: true,
+  providerTypeEnabled: true,
   createdAt: "2026-01-01T00:00:00Z",
   updatedAt: "2026-01-01T00:00:00Z",
 };

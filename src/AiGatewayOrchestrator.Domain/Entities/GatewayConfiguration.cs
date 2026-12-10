@@ -17,6 +17,9 @@ public sealed class GatewayConfiguration
     public string ModelId { get; private set; }
     public EffortLevel EffortLevel { get; private set; }
     public bool UltraMode { get; private set; }
+
+    /// <summary>The per-gateway switch: a disabled gateway is kept but never routed to.</summary>
+    public bool Enabled { get; private set; }
     public IReadOnlyDictionary<string, string> Credentials { get; private set; }
     public DateTimeOffset CreatedAt { get; }
     public DateTimeOffset UpdatedAt { get; private set; }
@@ -29,6 +32,7 @@ public sealed class GatewayConfiguration
         string modelId,
         EffortLevel effortLevel,
         bool ultraMode,
+        bool enabled,
         IReadOnlyDictionary<string, string> credentials,
         DateTimeOffset createdAt,
         DateTimeOffset updatedAt)
@@ -40,6 +44,7 @@ public sealed class GatewayConfiguration
         ModelId = modelId;
         EffortLevel = effortLevel;
         UltraMode = ultraMode;
+        Enabled = enabled;
         Credentials = credentials;
         CreatedAt = createdAt;
         UpdatedAt = updatedAt;
@@ -52,7 +57,8 @@ public sealed class GatewayConfiguration
         string modelId,
         EffortLevel effortLevel,
         bool ultraMode,
-        IReadOnlyDictionary<string, string> credentials)
+        IReadOnlyDictionary<string, string> credentials,
+        bool enabled = true)
     {
         ArgumentNullException.ThrowIfNull(credentials);
 
@@ -66,6 +72,7 @@ public sealed class GatewayConfiguration
             RequireText(modelId, "modelId", MaxModelIdLength),
             effortLevel,
             ultraMode,
+            enabled,
             credentials,
             now,
             now);
@@ -81,8 +88,9 @@ public sealed class GatewayConfiguration
         bool ultraMode,
         IReadOnlyDictionary<string, string> credentials,
         DateTimeOffset createdAt,
-        DateTimeOffset updatedAt) =>
-        new(id, name, providerType, priority, modelId, effortLevel, ultraMode, credentials, createdAt, updatedAt);
+        DateTimeOffset updatedAt,
+        bool enabled = true) =>
+        new(id, name, providerType, priority, modelId, effortLevel, ultraMode, enabled, credentials, createdAt, updatedAt);
 
     public void UpdatePriority(Priority priority)
     {
@@ -111,6 +119,20 @@ public sealed class GatewayConfiguration
     public void ToggleUltraMode(bool enabled)
     {
         UltraMode = enabled;
+        UpdatedAt = DateTimeOffset.UtcNow;
+    }
+
+    /// <summary>Turns the gateway on: routing, the Messages relay and the status probe use it again.</summary>
+    public void Enable()
+    {
+        Enabled = true;
+        UpdatedAt = DateTimeOffset.UtcNow;
+    }
+
+    /// <summary>Turns the gateway off without deleting it: routing, the Messages relay and the status probe skip it.</summary>
+    public void Disable()
+    {
+        Enabled = false;
         UpdatedAt = DateTimeOffset.UtcNow;
     }
 

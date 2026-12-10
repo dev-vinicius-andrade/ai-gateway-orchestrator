@@ -20,7 +20,9 @@ public sealed class GatewayRoutingStatusServiceTests
     private readonly IGatewayConfigurationRepository _repository = Substitute.For<IGatewayConfigurationRepository>();
     private readonly List<IGatewayProvider> _providers = [];
 
-    private GatewayRoutingStatusService CreateSut() => new(_repository, _providers);
+    private string? _enabledProviderTypes;
+
+    private GatewayRoutingStatusService CreateSut() => new(_repository, _providers, TestProviderTypePolicies.Create(_enabledProviderTypes));
 
     private GatewayConfiguration StoreEntity(string providerType = "openai")
     {
@@ -65,6 +67,50 @@ public sealed class GatewayRoutingStatusServiceTests
         Assert.Equal("reachable", result.Status);
         Assert.NotNull(result.CheckedAt);
         Assert.Null(result.Detail);
+    }
+
+    [Fact]
+    public async Task GetStatusAsync_TurnedOffGateway_ReturnsDisabledWithoutProbing()
+    {
+        var entity = StoreEntity();
+        entity.Disable();
+        var provider = AddProvider(entity.ProviderType, Task.FromResult<IReadOnlyList<ModelInfo>>([]));
+
+        var result = await CreateSut().GetStatusAsync(entity.Id);
+
+        Assert.Equal("disabled", result.Status);
+        Assert.Equal("turned off for this gateway", result.Detail);
+        Assert.Null(result.CheckedAt);
+        Assert.Equal(entity.Id, result.GatewayId);
+        await provider.DidNotReceiveWithAnyArgs().ListModelsAsync(default, default);
+    }
+
+    [Fact]
+    public async Task GetStatusAsync_DisabledProviderType_ReturnsDisabledWithoutProbing()
+    {
+        _enabledProviderTypes = "api-key";
+        var entity = StoreEntity("anthropic-subscription");
+        var provider = AddProvider(entity.ProviderType, Task.FromResult<IReadOnlyList<ModelInfo>>([]));
+
+        var result = await CreateSut().GetStatusAsync(entity.Id);
+
+        Assert.Equal("disabled", result.Status);
+        Assert.Equal("provider type anthropic-subscription is disabled in the server configuration", result.Detail);
+        Assert.Null(result.CheckedAt);
+        await provider.DidNotReceiveWithAnyArgs().ListModelsAsync(default, default);
+    }
+
+    [Fact]
+    public async Task GetStatusAsync_TurnedOffGatewayOfDisabledType_ReportsTheTypeReason()
+    {
+        _enabledProviderTypes = "api-key";
+        var entity = StoreEntity("anthropic-subscription");
+        entity.Disable();
+
+        var result = await CreateSut().GetStatusAsync(entity.Id);
+
+        Assert.Equal("disabled", result.Status);
+        Assert.Equal("provider type anthropic-subscription is disabled in the server configuration", result.Detail);
     }
 
     [Fact]
