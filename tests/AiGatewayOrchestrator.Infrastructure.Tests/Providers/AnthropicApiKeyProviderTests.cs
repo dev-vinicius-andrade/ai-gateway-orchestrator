@@ -69,6 +69,44 @@ public sealed class AnthropicApiKeyProviderTests
         Assert.Null(_handler.Request);
     }
 
+    [Fact]
+    public async Task SendPromptAsync_WithBaseUrl_PostsThereWithKeyInBothHeaders()
+    {
+        _handler.NextResponse = JsonBody("{\"content\":[{\"type\":\"text\",\"text\":\"hi\"}]}");
+        var credentials = new Dictionary<string, string> { ["apiKey"] = "third-party-key", ["baseUrl"] = "https://ghostcli.example/" };
+
+        await _provider.SendPromptAsync(CreatePrompt(credentials));
+
+        var request = _handler.Request!;
+        Assert.Equal("https://ghostcli.example/v1/messages", request.RequestUri!.ToString());
+        Assert.Equal("third-party-key", request.Headers.GetValues("x-api-key").Single());
+        Assert.Equal("Bearer third-party-key", request.Headers.Authorization?.ToString());
+    }
+
+    [Fact]
+    public async Task ListModelsAsync_WithBaseUrl_ListsThere()
+    {
+        _handler.NextResponse = JsonBody("{\"data\":[{\"id\":\"claude-fable-5.2\"}]}");
+        var credentials = new Dictionary<string, string> { ["apiKey"] = "third-party-key", ["baseUrl"] = "https://ghostcli.example" };
+
+        var models = await _provider.ListModelsAsync(credentials);
+
+        Assert.Equal("https://ghostcli.example/v1/models?limit=100", _handler.Request!.RequestUri!.ToString());
+        Assert.Equal("claude-fable-5.2", models.Single().Id);
+    }
+
+    [Fact]
+    public async Task SendPromptAsync_InvalidBaseUrl_ThrowsWithoutCallingAnyone()
+    {
+        var credentials = new Dictionary<string, string> { ["apiKey"] = "third-party-key", ["baseUrl"] = "ghostcli.example" };
+
+        var ex = await Assert.ThrowsAsync<ProviderRequestException>(() => _provider.SendPromptAsync(CreatePrompt(credentials)));
+
+        Assert.Contains("'baseUrl'", ex.Message);
+        Assert.DoesNotContain("third-party-key", ex.Message);
+        Assert.Null(_handler.Request);
+    }
+
     private sealed class RecordingHandler : HttpMessageHandler
     {
         public HttpResponseMessage? NextResponse { get; set; }

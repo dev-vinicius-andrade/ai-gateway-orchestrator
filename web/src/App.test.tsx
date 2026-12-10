@@ -18,6 +18,7 @@ describe("App", () => {
     expect(screen.getByRole("link", { name: "Gateways" })).toHaveAttribute("href", "/gateways");
     expect(screen.getByRole("link", { name: "History" })).toHaveAttribute("href", "/history");
     expect(screen.getByRole("link", { name: "Playground" })).toHaveAttribute("href", "/playground");
+    expect(screen.getByRole("link", { name: "Compatibility" })).toHaveAttribute("href", "/compatibility");
   });
 
   it("offers a skip link as the first focusable element, targeting the main region", async () => {

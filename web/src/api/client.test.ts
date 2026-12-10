@@ -411,4 +411,82 @@ describe("HttpApiClient", () => {
       expect(apiError.message).toContain("POST /api/prompts");
     });
   });
+
+  describe("compatibility", () => {
+    const result = {
+      gatewayId: "gw-1",
+      gatewayName: "Primary",
+      providerType: "api-key",
+      baseUrl: "https://example.test",
+      modelId: "claude-fable-5-2",
+      checkedAt: "2026-12-09T20:50:00Z",
+      checks: [
+        { id: "openai-chat", label: "OpenAI chat completions", outcome: "passed", httpStatus: 200, durationMs: 1830, detail: null },
+        { id: "anthropic-messages", label: "Anthropic messages", outcome: "failed", httpStatus: null, durationMs: 640, detail: "timeout" },
+        { id: "anthropic-stream", label: "Anthropic streaming", outcome: "skipped", httpStatus: null, durationMs: 0, detail: null },
+      ],
+      claudeCode: { verdict: "unsupported", message: "No stream." },
+    };
+
+    it("posts to run the checks and returns the result", async () => {
+      const fetchMock = vi.fn().mockResolvedValue(jsonResponse(result));
+      vi.stubGlobal("fetch", fetchMock);
+
+      await expect(client.runGatewayCompatibility("gw 1")).resolves.toEqual(result);
+      expect(fetchMock).toHaveBeenCalledWith(
+        "/api/gateway-configurations/gw%201/compatibility",
+        expect.objectContaining({ method: "POST", body: undefined }),
+      );
+    });
+
+    it("surfaces a 404 from the checks endpoint as ApiError", async () => {
+      vi.stubGlobal(
+        "fetch",
+        vi.fn().mockResolvedValue(problemResponse({ status: 404, title: "Not Found", detail: "No such gateway" }, 404)),
+      );
+
+      const error = await client.runGatewayCompatibility("nope").catch((e: unknown) => e);
+      expect(error).toBeInstanceOf(ApiError);
+      expect((error as ApiError).status).toBe(404);
+      expect((error as ApiError).message).toBe("No such gateway");
+    });
+
+    it.each([
+      ["a missing claudeCode", { ...result, claudeCode: undefined }],
+      ["an unknown verdict", { ...result, claudeCode: { verdict: "maybe", message: "x" } }],
+      ["an unknown outcome", { ...result, checks: [{ ...result.checks[0], outcome: "partial" }] }],
+      ["a non-numeric durationMs", { ...result, checks: [{ ...result.checks[0], durationMs: "1" }] }],
+    ])("rejects %s as a malformed response", async (_label, payload) => {
+      vi.stubGlobal("fetch", vi.fn().mockResolvedValue(jsonResponse(payload)));
+
+      const error = await client.runGatewayCompatibility("gw-1").catch((e: unknown) => e);
+      expect(error).toBeInstanceOf(ApiError);
+      expect((error as ApiError).problem.title).toBe("Malformed response");
+      expect((error as ApiError).message).toContain("/compatibility");
+    });
+
+    it("posts to create the Claude Code copy and parses the 201 body", async () => {
+      const copy = { ...gateway, id: "gw-2", name: "Primary (Claude Code)", providerType: "anthropic-api-key", priority: 4 };
+      const fetchMock = vi.fn().mockResolvedValue(jsonResponse(copy, 201));
+      vi.stubGlobal("fetch", fetchMock);
+
+      await expect(client.createClaudeCodeCopy("gw-1")).resolves.toEqual(copy);
+      expect(fetchMock).toHaveBeenCalledWith(
+        "/api/gateway-configurations/gw-1/claude-code-copy",
+        expect.objectContaining({ method: "POST" }),
+      );
+    });
+
+    it("surfaces a 400 from the copy endpoint with its ProblemDetails detail", async () => {
+      const detail = "Only api-key gateways can be copied as anthropic-api-key gateways.";
+      vi.stubGlobal(
+        "fetch",
+        vi.fn().mockResolvedValue(problemResponse({ status: 400, title: "Bad Request", detail }, 400)),
+      );
+
+      const error = await client.createClaudeCodeCopy("gw-1").catch((e: unknown) => e);
+      expect(error).toBeInstanceOf(ApiError);
+      expect((error as ApiError).message).toBe(detail);
+    });
+  });
 });

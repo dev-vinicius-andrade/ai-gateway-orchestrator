@@ -50,6 +50,20 @@ export interface StubOptions {
   promptProblem?: unknown;
   /** When true, POST /api/prompts rejects with a network-level TypeError. */
   rejectPrompt?: boolean;
+  /**
+   * Answers POST /api/gateway-configurations/{id}/compatibility. A plain
+   * object is sent as the 200 body; a function decides per call (it may
+   * return a pending promise to hold the request open). Ids without an
+   * answer get 404 ProblemDetails.
+   */
+  compatibility?:
+    | Record<string, unknown>
+    | ((id: string) => Response | Promise<Response>);
+  /** Error status of POST .../claude-code-copy, answered with claudeCodeCopyProblem. */
+  claudeCodeCopyStatus?: number;
+  claudeCodeCopyProblem?: unknown;
+  /** When true, POST .../claude-code-copy rejects with a network-level TypeError. */
+  rejectClaudeCodeCopy?: boolean;
 }
 
 const DEFAULT_PROMPT_RESPONSE: PromptResponse = {
@@ -138,6 +152,44 @@ export function installFetchStub(options: StubOptions = {}) {
       return statusBody === undefined
         ? jsonResponse(404, { status: 404, title: "Not Found" })
         : jsonResponse(200, statusBody);
+    }
+
+    const compatibilityMatch = url.match(
+      /^\/api\/gateway-configurations\/([^/]+)\/compatibility$/,
+    );
+    if (compatibilityMatch && method === "POST") {
+      const id = decodeURIComponent(compatibilityMatch[1]);
+      const answer = options.compatibility;
+      if (typeof answer === "function") return answer(id);
+      const result = answer?.[id];
+      return result === undefined
+        ? jsonResponse(404, { status: 404, title: "Not Found", detail: `Gateway ${id} not found` })
+        : jsonResponse(200, result);
+    }
+
+    const copyMatch = url.match(/^\/api\/gateway-configurations\/([^/]+)\/claude-code-copy$/);
+    if (copyMatch && method === "POST") {
+      const id = decodeURIComponent(copyMatch[1]);
+      if (options.rejectClaudeCodeCopy) throw new TypeError("Failed to fetch");
+      if (options.claudeCodeCopyStatus !== undefined) {
+        return jsonResponse(options.claudeCodeCopyStatus, options.claudeCodeCopyProblem ?? {});
+      }
+      const source = store.get(id);
+      if (source === undefined) {
+        return jsonResponse(404, { status: 404, title: "Not Found", detail: `Gateway ${id} not found` });
+      }
+      const lastPriority = Math.max(0, ...[...store.values()].map((config) => config.priority));
+      const copy: GatewayConfiguration = {
+        ...source,
+        id: `gw-${nextId++}`,
+        name: `${source.name} (Claude Code)`,
+        providerType: "anthropic-api-key",
+        priority: lastPriority + 1,
+        createdAt: NOW,
+        updatedAt: NOW,
+      };
+      store.set(copy.id, copy);
+      return jsonResponse(201, copy);
     }
 
     const configMatch = url.match(/^\/api\/gateway-configurations\/([^/]+)$/);

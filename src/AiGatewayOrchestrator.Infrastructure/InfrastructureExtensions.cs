@@ -1,5 +1,6 @@
 using AiGatewayOrchestrator.Application.Interfaces;
 using AiGatewayOrchestrator.Domain.Interfaces;
+using AiGatewayOrchestrator.Infrastructure.Compatibility;
 using AiGatewayOrchestrator.Infrastructure.Configuration;
 using AiGatewayOrchestrator.Infrastructure.Persistence;
 using AiGatewayOrchestrator.Infrastructure.Providers;
@@ -37,6 +38,10 @@ public static class InfrastructureExtensions
             .Bind(configuration.GetSection(AnthropicGatewayOptions.SectionName))
             .Validate(options => options.HasValidBaseUrl(), $"{AnthropicGatewayOptions.SectionName}:BaseUrl must be an absolute http(s) URL.")
             .ValidateOnStart();
+        services.AddOptions<GatewayCompatibilityOptions>()
+            .Bind(configuration.GetSection(GatewayCompatibilityOptions.SectionName))
+            .Validate(options => options.CheckTimeout > TimeSpan.Zero, $"{GatewayCompatibilityOptions.SectionName}:CheckTimeout must be positive.")
+            .ValidateOnStart();
 
         // Typed HttpClients via IHttpClientFactory: credentials stay per-request on the
         // HttpRequestMessage, never baked into the shared handler configuration.
@@ -49,12 +54,15 @@ public static class InfrastructureExtensions
         // A streamed reply may run for many minutes: the relay enforces first-event and idle
         // timeouts itself, so the client's own 100 s default must not cut streams off.
         services.AddHttpClient<AnthropicMessagesUpstream>(client => client.Timeout = Timeout.InfiniteTimeSpan);
+        // Compatibility checks enforce their own per-check deadline through a CancellationTokenSource.
+        services.AddHttpClient<HttpGatewayCompatibilityProbe>(client => client.Timeout = Timeout.InfiniteTimeSpan);
 
         services.AddTransient<IGatewayProvider>(sp => sp.GetRequiredService<AnthropicSubscriptionProvider>());
         services.AddTransient<IGatewayProvider>(sp => sp.GetRequiredService<AnthropicApiKeyProvider>());
         services.AddTransient<IGatewayProvider>(sp => sp.GetRequiredService<ApiKeyGatewayProvider>());
         services.AddTransient<ITextSummarizationClient>(sp => sp.GetRequiredService<OpenAiTextSummarizationClient>());
         services.AddTransient<IAnthropicMessagesUpstream>(sp => sp.GetRequiredService<AnthropicMessagesUpstream>());
+        services.AddTransient<IGatewayCompatibilityProbe>(sp => sp.GetRequiredService<HttpGatewayCompatibilityProbe>());
 
         return services;
     }

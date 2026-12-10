@@ -39,8 +39,11 @@ internal sealed class AnthropicMessagesUpstream(HttpClient http, IOptions<Anthro
 
     private HttpRequestMessage BuildRequest(UpstreamMessagesRequest request)
     {
-        var httpRequest = new HttpRequestMessage(HttpMethod.Post, options.Value.Url(EndpointPath(request.Endpoint)));
-        AnthropicAuth.Apply(httpRequest, request.Gateway.ProviderType, request.Gateway.Credentials, request.Headers.Beta);
+        var gateway = request.Gateway;
+        var httpRequest = new HttpRequestMessage(
+            HttpMethod.Post,
+            AnthropicAuth.Url(options.Value, gateway.ProviderType, gateway.Credentials, EndpointPath(request.Endpoint)));
+        AnthropicAuth.Apply(httpRequest, gateway.ProviderType, gateway.Credentials, request.Headers.Beta);
         httpRequest.Headers.TryAddWithoutValidation("anthropic-version", ResolveVersion(request.Headers));
         httpRequest.Content = new StringContent(
             BuildBody(request).ToJsonString(BodySerializerOptions),

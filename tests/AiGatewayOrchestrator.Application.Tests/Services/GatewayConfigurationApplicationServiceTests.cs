@@ -322,4 +322,92 @@ public sealed class GatewayConfigurationApplicationServiceTests
 
         await _repository.DidNotReceiveWithAnyArgs().UpdateAsync(default!, default);
     }
+
+    private GatewayConfiguration StoreApiKeyGateway(string name = "ghost-cli", int priority = 2)
+    {
+        var source = GatewayConfiguration.Create(
+            name,
+            "api-key",
+            Priority.From(priority),
+            "claude-fable-5.2",
+            EffortLevel.High,
+            ultraMode: true,
+            new Dictionary<string, string> { ["baseUrl"] = "https://ghostcli.example", ["apiKey"] = "k-123", ["extra"] = "ignored" });
+        _repository.GetByIdAsync(source.Id, Arg.Any<CancellationToken>()).Returns(source);
+        return source;
+    }
+
+    private void StoreAllPriorities(params int[] priorities) =>
+        _repository.GetAllOrderedByPriorityAsync(Arg.Any<CancellationToken>())
+            .Returns(priorities.Select(priority => GatewayConfiguration.Create(
+                $"gw-{priority}", "api-key", Priority.From(priority), "m", EffortLevel.Medium, ultraMode: false, new Dictionary<string, string>())).ToList());
+
+    [Fact]
+    public async Task CreateClaudeCodeCopyAsync_CreatesAnthropicApiKeyCopyLastInPriority()
+    {
+        AddProvider("anthropic-api-key");
+        var source = StoreApiKeyGateway();
+        StoreAllPriorities(1, 2, 7);
+        GatewayConfiguration? added = null;
+        _repository.AddAsync(Arg.Any<GatewayConfiguration>(), Arg.Any<CancellationToken>())
+            .Returns(callInfo => added = callInfo.ArgAt<GatewayConfiguration>(0));
+
+        var response = await CreateSut().CreateClaudeCodeCopyAsync(source.Id);
+
+        Assert.NotNull(added);
+        Assert.Equal("ghost-cli (Claude Code)", added!.Name);
+        Assert.Equal("anthropic-api-key", added.ProviderType);
+        Assert.Equal(8, added.Priority.Value);
+        Assert.Equal("claude-fable-5.2", added.ModelId);
+        Assert.Equal(EffortLevel.High, added.EffortLevel);
+        Assert.True(added.UltraMode);
+        Assert.Equal(
+            new Dictionary<string, string> { ["baseUrl"] = "https://ghostcli.example", ["apiKey"] = "k-123" },
+            added.Credentials);
+        Assert.NotEqual(source.Id, added.Id);
+        Assert.Equal(added.Id, response.Id);
+        Assert.Equal("anthropic-api-key", response.ProviderType);
+    }
+
+    [Fact]
+    public async Task CreateClaudeCodeCopyAsync_LongName_IsCutToTheMaximumLength()
+    {
+        AddProvider("anthropic-api-key");
+        var source = StoreApiKeyGateway(name: new string('n', GatewayConfiguration.MaxNameLength));
+        StoreAllPriorities(2);
+        GatewayConfiguration? added = null;
+        _repository.AddAsync(Arg.Any<GatewayConfiguration>(), Arg.Any<CancellationToken>())
+            .Returns(callInfo => added = callInfo.ArgAt<GatewayConfiguration>(0));
+
+        await CreateSut().CreateClaudeCodeCopyAsync(source.Id);
+
+        Assert.Equal(GatewayConfiguration.MaxNameLength, added!.Name.Length);
+        Assert.Equal(new string('n', GatewayConfiguration.MaxNameLength), added.Name);
+    }
+
+    [Theory]
+    [InlineData("anthropic-api-key")]
+    [InlineData("anthropic-subscription")]
+    [InlineData("openai")]
+    public async Task CreateClaudeCodeCopyAsync_NonApiKeySource_ThrowsAndDoesNotSave(string providerType)
+    {
+        AddProvider("anthropic-api-key");
+        var source = CreateEntity(providerType: providerType);
+        _repository.GetByIdAsync(source.Id, Arg.Any<CancellationToken>()).Returns(source);
+
+        var ex = await Assert.ThrowsAsync<InvalidGatewayConfigurationException>(() => CreateSut().CreateClaudeCodeCopyAsync(source.Id));
+
+        Assert.Equal("Only api-key gateways can be copied as anthropic-api-key gateways.", ex.Message);
+        await _repository.DidNotReceiveWithAnyArgs().AddAsync(default!, default);
+    }
+
+    [Fact]
+    public async Task CreateClaudeCodeCopyAsync_UnknownSource_ThrowsNotFound()
+    {
+        AddProvider("anthropic-api-key");
+
+        await Assert.ThrowsAsync<GatewayNotFoundException>(() => CreateSut().CreateClaudeCodeCopyAsync(Guid.CreateVersion7()));
+
+        await _repository.DidNotReceiveWithAnyArgs().AddAsync(default!, default);
+    }
 }

@@ -301,7 +301,7 @@ describe("gateway form: provider-specific hints", () => {
     await screen.findByRole("textbox", { name: "Model" });
 
     await user.selectOptions(screen.getByLabelText("Provider type"), "anthropic-api-key");
-    expect(await screen.findByText("Expected keys: apiKey.")).toBeInTheDocument();
+    expect(await screen.findByText("Expected keys: apiKey, baseUrl.")).toBeInTheDocument();
     expect(screen.getByLabelText("Key")).toHaveAttribute("placeholder", "e.g. apiKey");
   });
 

@@ -14,4 +14,13 @@ public interface IGatewayConfigurationApplicationService
 
     /// <summary>Models as seen by a configured gateway with its own stored credentials.</summary>
     Task<IReadOnlyList<ModelInfoResponse>> ListGatewayModelsAsync(Guid id, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Creates an <c>anthropic-api-key</c> copy of an <c>api-key</c> gateway (same model, effort,
+    /// ultra mode, <c>baseUrl</c> and <c>apiKey</c>, copied server-side), named
+    /// "{name} (Claude Code)" and placed last in priority, so the /v1/messages relay can use a
+    /// service that speaks the Anthropic format. Throws <c>GatewayNotFoundException</c> for an
+    /// unknown id and <c>InvalidGatewayConfigurationException</c> for any other source type.
+    /// </summary>
+    Task<GatewayConfigurationResponse> CreateClaudeCodeCopyAsync(Guid id, CancellationToken cancellationToken = default);
 }

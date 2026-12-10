@@ -112,6 +112,39 @@ export interface PromptResponse {
   historyEntryId?: string | null;
 }
 
+export type CompatibilityCheckId = "openai-chat" | "anthropic-messages" | "anthropic-stream";
+export type CompatibilityOutcome = "passed" | "failed" | "skipped";
+export type ClaudeCodeVerdict = "ready" | "convertible" | "unsupported";
+
+export interface CompatibilityCheck {
+  /** Usually a CompatibilityCheckId; displayed by its label. */
+  id: string;
+  label: string;
+  outcome: CompatibilityOutcome;
+  /** Null when no response arrived (network error, timeout, skipped). */
+  httpStatus: number | null;
+  /** 0 when skipped. */
+  durationMs: number;
+  detail: string | null;
+}
+
+/** POST /api/gateway-configurations/{id}/compatibility 200 response. */
+export interface GatewayCompatibilityResult {
+  gatewayId: string;
+  gatewayName: string;
+  providerType: string;
+  /** The base URL the checks used; null when it could not be resolved. */
+  baseUrl: string | null;
+  modelId: string;
+  /** ISO 8601 UTC. */
+  checkedAt: string;
+  checks: CompatibilityCheck[];
+  claudeCode: {
+    verdict: ClaudeCodeVerdict;
+    message: string;
+  };
+}
+
 export interface ProblemDetails {
   status?: number;
   title?: string;

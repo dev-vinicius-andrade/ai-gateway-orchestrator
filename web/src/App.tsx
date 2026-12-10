@@ -2,6 +2,7 @@ import { NavLink, Outlet, type RouteObject } from "react-router-dom";
 
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { content } from "./content";
+import { CompatibilityPage } from "./pages/CompatibilityPage";
 import { DashboardPage } from "./pages/DashboardPage";
 import { GatewayEditPage } from "./pages/GatewayEditPage";
 import { GatewayListPage } from "./pages/GatewayListPage";
@@ -26,6 +27,7 @@ export function App() {
           <NavLink to="/gateways">{content.navGateways}</NavLink>
           <NavLink to="/history">{content.navHistory}</NavLink>
           <NavLink to="/playground">{content.navPlayground}</NavLink>
+          <NavLink to="/compatibility">{content.navCompatibility}</NavLink>
         </nav>
       </header>
       <main id="main-content" className="app-main" tabIndex={-1}>
@@ -51,6 +53,7 @@ export const appRoutes: RouteObject[] = [
       { path: "/gateways/:id/edit", element: <GatewayEditPage /> },
       { path: "/history", element: <HistoryPage /> },
       { path: "/playground", element: <PlaygroundPage /> },
+      { path: "/compatibility", element: <CompatibilityPage /> },
       { path: "*", element: <NotFoundPage /> },
     ],
   },

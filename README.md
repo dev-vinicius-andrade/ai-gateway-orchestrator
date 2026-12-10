@@ -100,7 +100,8 @@ ASP.NET configuration keys map to environment variables with `__` as the section
 | `ApiKeyGateway__BaseUrl` | API | `https://api.openai.com` | Default OpenAI-compatible service, used only by `GET /api/models/api-key` (model list on the create form). |
 | `ApiKeyGateway__ApiKey` | API | empty | API key for that listing. Without it the create form falls back to manual model entry. |
 | `RoutingHistory__MaxEntries` | API | `1000` | Number of routing history entries kept; older ones are deleted. |
-| `AnthropicGateway__BaseUrl` | API | `https://api.anthropic.com` | Base URL of the Anthropic API used by every `anthropic-subscription` and `anthropic-api-key` gateway (prompts, model listing and the `/v1/messages` relay). Point it at a fake server for smoke tests. |
+| `AnthropicGateway__BaseUrl` | API | `https://api.anthropic.com` | Base URL of the Anthropic API used by every `anthropic-subscription` gateway and every `anthropic-api-key` gateway without its own `baseUrl` credential (prompts, model listing and the `/v1/messages` relay). Point it at a fake server for smoke tests. |
+| `GatewayCompatibility__CheckTimeout` | API | `00:00:30` | Deadline of each compatibility check (`POST /api/gateway-configurations/{id}/compatibility`); the three checks run one after another. |
 | `MessagesRelay__FirstEventTimeoutSeconds` | API | `60` | `/v1/messages` relay: seconds a gateway may take to send response headers and the first event of a streamed reply before the relay fails over. |
 | `MessagesRelay__CompleteReplyTimeoutSeconds` | API | `600` | `/v1/messages` relay: seconds a non-streamed call (`"stream": false`, `count_tokens`) may take for the whole reply before the relay fails over. |
 | `MessagesRelay__StreamIdleTimeoutSeconds` | API | `120` | `/v1/messages` relay: longest silence, in seconds, between two events of a streamed reply (`ping` events count) before the gateway is treated as dead. |
@@ -114,7 +115,7 @@ A gateway configuration has a `providerType`, which is set when it is created, m
 | `providerType` | Credential keys | Behaviour |
 | --- | --- | --- |
 | `anthropic-subscription` | `oauthAccessToken` | Calls `https://api.anthropic.com/v1/messages` (base URL: `AnthropicGateway__BaseUrl`) with the token as a Bearer token. Models are listed from `https://api.anthropic.com/v1/models` with the gateway's own token; without a token the fixed list (Claude Fable 5.2, Opus 5.5, Sonnet 5.5, Haiku 5.5) is shown. Effort is passed through as `low`/`medium`/`high`/`max`. |
-| `anthropic-api-key` | `apiKey` | Same as `anthropic-subscription`, but authenticates with an Anthropic API key (pay per token, e.g. company billing) sent as `x-api-key`, without the OAuth beta. |
+| `anthropic-api-key` | `apiKey`, `baseUrl` (optional) | Same as `anthropic-subscription`, but authenticates with an Anthropic API key (pay per token, e.g. company billing) sent as `x-api-key`, without the OAuth beta. With a `baseUrl` (absolute http(s) URL) it calls an Anthropic-compatible service instead, at `{baseUrl}/v1/messages` and `{baseUrl}/v1/models` (prompts, model listing and the `/v1/messages` relay), and sends the key both as `x-api-key` and as `Authorization: Bearer`, since such services differ on which one they read. An invalid `baseUrl` makes every call to that gateway fail without sending anything. `anthropic-subscription` ignores `baseUrl`: subscription tokens only ever go to Anthropic. |
 | `api-key` | `baseUrl`, `apiKey` | Calls `{baseUrl}/v1/chat/completions` on any OpenAI-compatible service with the key as a Bearer token. Models come from `{baseUrl}/v1/models` of that gateway; `ApiKeyGateway__BaseUrl` is only used when listing by provider type, before a gateway exists. Effort `max` is sent as `high`. |
 
 ## API
@@ -130,6 +131,8 @@ All `/api/*` endpoints require `X-Api-Key: <Auth:ApiKey>`. `GET /healthz` does n
 | `DELETE /api/gateway-configurations/{id}` | Delete a configuration. |
 | `GET /api/gateway-configurations/{id}/status` | Probes the gateway with its own credentials: `reachable`, `unreachable` or `unknown`, plus a short `detail` on failure. |
 | `GET /api/gateway-configurations/{id}/models` | Models available with that gateway's stored credentials. |
+| `POST /api/gateway-configurations/{id}/compatibility` | Runs three protocol checks with the gateway's stored credentials and model, one after another, each with its own deadline (`GatewayCompatibility__CheckTimeout`, 30 s): `openai-chat` (`{baseUrl}/v1/chat/completions`, `api-key` gateways only, `skipped` for Anthropic types), `anthropic-messages` (`/v1/messages`, not streamed) and `anthropic-stream` (`/v1/messages` streamed, as Claude Code uses it). Each check reports `outcome` (`passed`, `failed`, `skipped`), `httpStatus`, `durationMs` and a short `detail` that never contains a credential. `claudeCode.verdict` is `ready` (an Anthropic gateway whose stream works), `convertible` (an `api-key` gateway whose service streams in the Anthropic format: create a Claude Code copy) or `unsupported`, with a `message` for the user. 404 when the gateway does not exist. |
+| `POST /api/gateway-configurations/{id}/claude-code-copy` | Creates an `anthropic-api-key` copy of an `api-key` gateway, named `{name} (Claude Code)`, with the same model, effort, ultra mode, `baseUrl` and `apiKey` (copied server-side), placed last in priority. 201 with the new configuration and a `Location` header; 400 for any other source type; 404 when the gateway does not exist. |
 | `GET /api/models/{providerType}` | Available models for a provider type. |
 | `POST /api/prompts` | Route a prompt through the gateways in priority order. |
 | `GET /api/routing-history?limit=50` | Recent routed prompts, newest first, with every gateway attempt (limit 1-200; omitted or empty means 50). Prompt and response text are not stored. |
@@ -199,6 +202,7 @@ How a call is relayed:
 Limits:
 
 - Only `anthropic-subscription` and `anthropic-api-key` gateways are used; `api-key` (OpenAI-compatible) gateways are skipped.
+- An `anthropic-api-key` gateway with a `baseUrl` credential relays to that Anthropic-compatible service instead of Anthropic. To find out whether a saved gateway can serve Claude Code, run `POST /api/gateway-configurations/{id}/compatibility`; if an `api-key` gateway's service also speaks the Anthropic streaming format (verdict `convertible`), `POST /api/gateway-configurations/{id}/claude-code-copy` creates the `anthropic-api-key` copy the relay can use.
 - Request bodies up to 32 MB are accepted (Anthropic's own limit).
 - The gateway's configured model replaces the model Claude Code asks for.
 - Text streams live, but thinking blocks and tool calls are delivered whole once each one is complete (so an interruption never leaves half a tool call or a thinking block without its signature). Claude Code therefore shows them in one piece instead of token by token.

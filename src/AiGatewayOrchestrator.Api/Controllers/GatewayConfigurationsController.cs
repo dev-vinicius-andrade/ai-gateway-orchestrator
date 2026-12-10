@@ -9,7 +9,8 @@ namespace AiGatewayOrchestrator.Api.Controllers;
 [Produces("application/json")]
 public sealed class GatewayConfigurationsController(
     IGatewayConfigurationApplicationService service,
-    IGatewayRoutingStatusService routingStatusService) : ControllerBase
+    IGatewayRoutingStatusService routingStatusService,
+    IGatewayCompatibilityService compatibilityService) : ControllerBase
 {
     [HttpPost]
     [ProducesResponseType(typeof(GatewayConfigurationResponse), StatusCodes.Status201Created)]
@@ -67,6 +68,27 @@ public sealed class GatewayConfigurationsController(
     {
         var models = await service.ListGatewayModelsAsync(id, cancellationToken);
         return Ok(models);
+    }
+
+    /// <summary>Runs the protocol checks with the gateway's stored credentials and says whether Claude Code can use it.</summary>
+    [HttpPost("{id:guid}/compatibility")]
+    [ProducesResponseType(typeof(GatewayCompatibilityResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> CheckCompatibilityAsync(Guid id, CancellationToken cancellationToken)
+    {
+        var response = await compatibilityService.CheckAsync(id, cancellationToken);
+        return Ok(response);
+    }
+
+    /// <summary>Creates an anthropic-api-key copy of an api-key gateway for Claude Code.</summary>
+    [HttpPost("{id:guid}/claude-code-copy")]
+    [ProducesResponseType(typeof(GatewayConfigurationResponse), StatusCodes.Status201Created)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> CreateClaudeCodeCopyAsync(Guid id, CancellationToken cancellationToken)
+    {
+        var response = await service.CreateClaudeCodeCopyAsync(id, cancellationToken);
+        return Created($"/api/gateway-configurations/{response.Id}", response);
     }
 
     [HttpDelete("{id:guid}")]

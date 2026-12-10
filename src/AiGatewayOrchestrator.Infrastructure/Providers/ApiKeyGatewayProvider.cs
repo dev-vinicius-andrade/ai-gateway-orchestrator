@@ -89,7 +89,8 @@ internal sealed class ApiKeyGatewayProvider(
     private static GatewayEndpoint ResolveEndpoint(IReadOnlyDictionary<string, string>? credentials) =>
         new(ResolveBaseUrl(credentials), ResolveApiKey(credentials));
 
-    private static string ResolveBaseUrl(IReadOnlyDictionary<string, string>? credentials) =>
+    /// <summary>The gateway's <c>baseUrl</c> credential; throws <see cref="ProviderRequestException"/> when missing or not an absolute http(s) URL.</summary>
+    internal static string ResolveBaseUrl(IReadOnlyDictionary<string, string>? credentials) =>
         credentials?.TryGetValue(BaseUrlKey, out var baseUrl) is true && !string.IsNullOrWhiteSpace(baseUrl)
             ? EnsureAbsoluteUrl(baseUrl)
             : throw new ProviderRequestException($"Missing '{BaseUrlKey}' credential for the API key gateway");
@@ -99,7 +100,8 @@ internal sealed class ApiKeyGatewayProvider(
             ? baseUrl
             : throw new ProviderRequestException($"The '{BaseUrlKey}' credential of the API key gateway is not an absolute http(s) URL");
 
-    private static string ResolveApiKey(IReadOnlyDictionary<string, string>? credentials) =>
+    /// <summary>The gateway's <c>apiKey</c> credential; throws <see cref="ProviderRequestException"/> when missing.</summary>
+    internal static string ResolveApiKey(IReadOnlyDictionary<string, string>? credentials) =>
         credentials?.TryGetValue(ApiKeyKey, out var apiKey) is true && !string.IsNullOrWhiteSpace(apiKey)
             ? apiKey
             : throw new ProviderRequestException($"Missing '{ApiKeyKey}' credential for the API key gateway");

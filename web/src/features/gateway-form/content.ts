@@ -36,7 +36,7 @@ export const gatewayFormContent = {
   /** Credential keys each provider type reads; unknown types get no hint. */
   credentialKeys: {
     "anthropic-subscription": ["oauthAccessToken"],
-    "anthropic-api-key": ["apiKey"],
+    "anthropic-api-key": ["apiKey", "baseUrl"],
     "api-key": ["baseUrl", "apiKey"],
   } as Readonly<Record<string, readonly string[]>>,
   credentialsExpectedKeysHint: (keys: readonly string[]) =>

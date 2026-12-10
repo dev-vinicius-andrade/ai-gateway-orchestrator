@@ -14,8 +14,9 @@ namespace AiGatewayOrchestrator.Infrastructure.Providers;
 /// per-configuration credentials never touch the shared HttpClient. Subclasses only name the
 /// provider type; <see cref="AnthropicAuth"/> decides the auth headers from it. Model listing
 /// with credentials asks GET /v1/models with the same auth headers as prompts; without
-/// credentials it returns the static known catalog. Both URLs live under
-/// <see cref="AnthropicGatewayOptions.BaseUrl"/>.
+/// credentials it returns the static known catalog. Both URLs live under the base URL
+/// <see cref="AnthropicAuth.ResolveBaseUrl"/> picks (the configured Anthropic API, or an
+/// <c>anthropic-api-key</c> gateway's own <c>baseUrl</c> credential).
 /// </summary>
 internal abstract class AnthropicGatewayProvider(HttpClient http, IOptions<AnthropicGatewayOptions> options) : IGatewayProvider
 {
@@ -85,13 +86,16 @@ internal abstract class AnthropicGatewayProvider(HttpClient http, IOptions<Anthr
 
     private HttpRequestMessage BuildMessagesRequest(GatewayPrompt prompt)
     {
-        var request = CreateAuthenticatedRequest(HttpMethod.Post, options.Value.Url(MessagesPath), prompt.Credentials);
+        var request = CreateAuthenticatedRequest(HttpMethod.Post, GatewayUrl(prompt.Credentials, MessagesPath), prompt.Credentials);
         request.Content = JsonContent.Create(BuildPayload(prompt), options: JsonOptions);
         return request;
     }
 
     private HttpRequestMessage BuildModelsRequest(IReadOnlyDictionary<string, string> credentials) =>
-        CreateAuthenticatedRequest(HttpMethod.Get, options.Value.Url(ModelsPath), credentials);
+        CreateAuthenticatedRequest(HttpMethod.Get, GatewayUrl(credentials, ModelsPath), credentials);
+
+    private string GatewayUrl(IReadOnlyDictionary<string, string>? credentials, string relativePath) =>
+        AnthropicAuth.Url(options.Value, ProviderType, credentials, relativePath);
 
     // Prompts and model listing always authenticate the same way.
     private HttpRequestMessage CreateAuthenticatedRequest(HttpMethod method, string uri, IReadOnlyDictionary<string, string>? credentials)

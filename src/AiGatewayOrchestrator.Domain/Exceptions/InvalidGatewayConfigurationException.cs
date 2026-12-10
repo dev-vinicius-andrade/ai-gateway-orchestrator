@@ -7,4 +7,7 @@ public sealed class InvalidGatewayConfigurationException(string reason) : Domain
 
     public static InvalidGatewayConfigurationException TooLong(string field, int maxLength) =>
         new($"Gateway configuration '{field}' must be at most {maxLength} characters.");
+
+    public static InvalidGatewayConfigurationException NotCopyableAsAnthropicApiKey() =>
+        new("Only api-key gateways can be copied as anthropic-api-key gateways.");
 }

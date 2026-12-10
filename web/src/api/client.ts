@@ -1,5 +1,6 @@
 import type {
   CreateGatewayConfigurationRequest,
+  GatewayCompatibilityResult,
   GatewayConfiguration,
   GatewayRoutingStatus,
   ModelInfo,
@@ -102,6 +103,48 @@ function isPromptResponseLike(value: unknown): boolean {
     (candidate.servedByGatewayName === undefined || typeof candidate.servedByGatewayName === "string") &&
     (candidate.attempts === undefined || typeof candidate.attempts === "number") &&
     (candidate.historyEntryId === undefined || isStringOrNull(candidate.historyEntryId))
+  );
+}
+
+function isCompatibilityCheckLike(value: unknown): boolean {
+  if (value === null || typeof value !== "object") return false;
+  const candidate = value as Record<string, unknown>;
+  return (
+    typeof candidate.id === "string" &&
+    typeof candidate.label === "string" &&
+    (candidate.outcome === "passed" ||
+      candidate.outcome === "failed" ||
+      candidate.outcome === "skipped") &&
+    (candidate.httpStatus === null || typeof candidate.httpStatus === "number") &&
+    typeof candidate.durationMs === "number" &&
+    isStringOrNull(candidate.detail)
+  );
+}
+
+function isClaudeCodeVerdictLike(value: unknown): boolean {
+  if (value === null || typeof value !== "object") return false;
+  const candidate = value as Record<string, unknown>;
+  return (
+    (candidate.verdict === "ready" ||
+      candidate.verdict === "convertible" ||
+      candidate.verdict === "unsupported") &&
+    typeof candidate.message === "string"
+  );
+}
+
+function isCompatibilityResultLike(value: unknown): boolean {
+  if (value === null || typeof value !== "object") return false;
+  const candidate = value as Record<string, unknown>;
+  return (
+    typeof candidate.gatewayId === "string" &&
+    typeof candidate.gatewayName === "string" &&
+    typeof candidate.providerType === "string" &&
+    isStringOrNull(candidate.baseUrl) &&
+    typeof candidate.modelId === "string" &&
+    typeof candidate.checkedAt === "string" &&
+    Array.isArray(candidate.checks) &&
+    candidate.checks.every(isCompatibilityCheckLike) &&
+    isClaudeCodeVerdictLike(candidate.claudeCode)
   );
 }
 
@@ -225,6 +268,44 @@ export class HttpApiClient {
     }
     const payload = body as Omit<GatewayRoutingStatus, "detail"> & { detail?: string | null };
     return { ...payload, detail: payload.detail ?? null };
+  }
+
+  /**
+   * Runs the Claude Code compatibility checks with the gateway's stored
+   * credentials. 404 (unknown gateway) surfaces as ApiError.
+   */
+  async runGatewayCompatibility(id: string): Promise<GatewayCompatibilityResult> {
+    const { status, body } = await requestRaw(
+      `${BASE}/gateway-configurations/${encodeURIComponent(id)}/compatibility`,
+      json("POST"),
+    );
+    if (!isCompatibilityResultLike(body)) {
+      throw malformedResponse(
+        status,
+        "POST /api/gateway-configurations/{id}/compatibility",
+        "a compatibility result",
+      );
+    }
+    return body as GatewayCompatibilityResult;
+  }
+
+  /**
+   * Creates an anthropic-api-key copy of an api-key gateway, placed last in
+   * the priority order. 400 (wrong provider type) and 404 surface as ApiError.
+   */
+  async createClaudeCodeCopy(id: string): Promise<GatewayConfiguration> {
+    const { status, body } = await requestRaw(
+      `${BASE}/gateway-configurations/${encodeURIComponent(id)}/claude-code-copy`,
+      json("POST"),
+    );
+    if (!isGatewayLike(body)) {
+      throw malformedResponse(
+        status,
+        "POST /api/gateway-configurations/{id}/claude-code-copy",
+        "a gateway configuration",
+      );
+    }
+    return body as GatewayConfiguration;
   }
 
   async listRoutingHistory(limit = 50): Promise<RoutingHistoryEntry[]> {

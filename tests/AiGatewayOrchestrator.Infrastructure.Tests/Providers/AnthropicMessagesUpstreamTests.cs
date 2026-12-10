@@ -153,6 +153,43 @@ public sealed class AnthropicMessagesUpstreamTests
     }
 
     [Fact]
+    public async Task SendAsync_ApiKeyGatewayWithBaseUrl_RelaysThereWithKeyInBothHeaders()
+    {
+        _handler.NextResponse = Sse("");
+        var gateway = ApiKeyGateway(new Dictionary<string, string> { ["apiKey"] = "sk-third-party", ["baseUrl"] = "https://ghostcli.example" });
+
+        using var _ = await CreateSut("http://fake-anthropic:9000").SendAsync(Request(gateway: gateway));
+
+        var request = _handler.Request!;
+        Assert.Equal("https://ghostcli.example/v1/messages", request.RequestUri!.ToString());
+        Assert.Equal("sk-third-party", request.Headers.GetValues("x-api-key").Single());
+        Assert.Equal("Bearer sk-third-party", request.Headers.Authorization?.ToString());
+    }
+
+    [Fact]
+    public async Task SendAsync_SubscriptionGatewayWithBaseUrl_IgnoresIt()
+    {
+        _handler.NextResponse = Sse("");
+        var gateway = Gateway(new Dictionary<string, string> { ["oauthAccessToken"] = Token, ["baseUrl"] = "https://ghostcli.example" });
+
+        using var _ = await CreateSut().SendAsync(Request(gateway: gateway));
+
+        Assert.Equal("https://api.anthropic.com/v1/messages", _handler.Request!.RequestUri!.ToString());
+        Assert.False(_handler.Request.Headers.Contains("x-api-key"));
+    }
+
+    [Fact]
+    public async Task SendAsync_ApiKeyGatewayWithInvalidBaseUrl_ThrowsGatewayProviderExceptionWithoutRequest()
+    {
+        var gateway = ApiKeyGateway(new Dictionary<string, string> { ["apiKey"] = "sk-third-party", ["baseUrl"] = "not a url" });
+
+        var ex = await Assert.ThrowsAnyAsync<GatewayProviderException>(() => CreateSut().SendAsync(Request(gateway: gateway)));
+
+        Assert.Contains("'baseUrl'", ex.Message);
+        Assert.Null(_handler.Request);
+    }
+
+    [Fact]
     public async Task SendAsync_ReplacesModelDefaultsEffortAndKeepsEveryOtherField()
     {
         _handler.NextResponse = Sse("");

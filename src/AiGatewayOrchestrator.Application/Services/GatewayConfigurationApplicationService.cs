@@ -1,5 +1,6 @@
 using AiGatewayOrchestrator.Application.DTOs;
 using AiGatewayOrchestrator.Application.Interfaces;
+using AiGatewayOrchestrator.Application.Models;
 using AiGatewayOrchestrator.Domain.Entities;
 using AiGatewayOrchestrator.Domain.Exceptions;
 using AiGatewayOrchestrator.Domain.Interfaces;
@@ -65,6 +66,53 @@ public sealed class GatewayConfigurationApplicationService(
         var models = await provider.ListModelsAsync(configuration.Credentials, cancellationToken);
         return models.Select(m => (ModelInfoResponse)m).ToList();
     }
+
+    public async Task<GatewayConfigurationResponse> CreateClaudeCodeCopyAsync(Guid id, CancellationToken cancellationToken = default)
+    {
+        var source = await FetchOrThrowAsync(id, cancellationToken);
+        EnsureCopyableAsClaudeCode(source);
+        var priority = await NextFreePriorityAsync(cancellationToken);
+        return await CreateAsync(ClaudeCodeCopyRequest(source, priority), cancellationToken);
+    }
+
+    private static void EnsureCopyableAsClaudeCode(GatewayConfiguration source)
+    {
+        if (ApiKeyProviderType.Is(source.ProviderType))
+            return;
+
+        throw InvalidGatewayConfigurationException.NotCopyableAsAnthropicApiKey();
+    }
+
+    // "Last": one past the highest priority number in use.
+    private async Task<int> NextFreePriorityAsync(CancellationToken cancellationToken)
+    {
+        var configurations = await repository.GetAllOrderedByPriorityAsync(cancellationToken);
+        return configurations.Select(c => c.Priority.Value).DefaultIfEmpty(0).Max() + 1;
+    }
+
+    private static CreateGatewayConfigurationRequest ClaudeCodeCopyRequest(GatewayConfiguration source, int priority) =>
+        new()
+        {
+            Name = ClaudeCodeCopyName(source.Name),
+            ProviderType = AnthropicProviderTypes.ApiKey,
+            Priority = priority,
+            ModelId = source.ModelId,
+            EffortLevel = source.EffortLevel.Value,
+            UltraMode = source.UltraMode,
+            Credentials = CopyCredentials(source.Credentials),
+        };
+
+    private static string ClaudeCodeCopyName(string sourceName)
+    {
+        var name = $"{sourceName} (Claude Code)";
+        return name.Length <= GatewayConfiguration.MaxNameLength ? name : name[..GatewayConfiguration.MaxNameLength];
+    }
+
+    // Only the keys an anthropic-api-key gateway reads; the values never leave the server.
+    private static Dictionary<string, string> CopyCredentials(IReadOnlyDictionary<string, string> credentials) =>
+        credentials
+            .Where(entry => entry.Key is ApiKeyProviderType.BaseUrlCredential or ApiKeyProviderType.ApiKeyCredential)
+            .ToDictionary(entry => entry.Key, entry => entry.Value);
 
     private static GatewayConfiguration MapToEntity(CreateGatewayConfigurationRequest request) =>
         GatewayConfiguration.Create(

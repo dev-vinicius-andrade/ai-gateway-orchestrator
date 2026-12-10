@@ -17,21 +17,34 @@ public sealed class AnthropicGatewayOptions
     public const string DefaultBaseUrl = "https://api.anthropic.com";
 
     /// <summary>Base URL of the Anthropic API used by every <c>anthropic-subscription</c>
-    /// gateway (prompts, model listing and the <c>/v1/messages</c> relay). Overridable so tests
+    /// gateway and every <c>anthropic-api-key</c> gateway without its own <c>baseUrl</c>
+    /// credential (prompts, model listing and the <c>/v1/messages</c> relay). Overridable so tests
     /// and smoke runs can point everything at a fake server.</summary>
     public string BaseUrl { get; set; } = DefaultBaseUrl;
 
+    /// <summary><see cref="BaseUrl"/>, or <see cref="DefaultBaseUrl"/> when it is blank.</summary>
+    public string ResolveBaseUrl() => string.IsNullOrWhiteSpace(BaseUrl) ? DefaultBaseUrl : BaseUrl;
+
     /// <summary>Absolute URL of <paramref name="relativePath"/> under <see cref="BaseUrl"/>
     /// (a blank BaseUrl falls back to <see cref="DefaultBaseUrl"/>).</summary>
-    public string Url(string relativePath)
-    {
-        var baseUrl = string.IsNullOrWhiteSpace(BaseUrl) ? DefaultBaseUrl : BaseUrl;
-        return $"{baseUrl.TrimEnd('/')}/{relativePath.TrimStart('/')}";
-    }
+    public string Url(string relativePath) => Join(ResolveBaseUrl(), relativePath);
+
+    /// <summary><paramref name="relativePath"/> under <paramref name="baseUrl"/>, with exactly one slash between them.</summary>
+    public static string Join(string baseUrl, string relativePath) =>
+        $"{baseUrl.TrimEnd('/')}/{relativePath.TrimStart('/')}";
 
     public bool HasValidBaseUrl() =>
         string.IsNullOrWhiteSpace(BaseUrl)
         || (Uri.TryCreate(BaseUrl, UriKind.Absolute, out var uri) && (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps));
+}
+
+public sealed class GatewayCompatibilityOptions
+{
+    public const string SectionName = "GatewayCompatibility";
+
+    /// <summary>Deadline of each compatibility check (POST
+    /// /api/gateway-configurations/{id}/compatibility); the checks run one after another.</summary>
+    public TimeSpan CheckTimeout { get; set; } = TimeSpan.FromSeconds(30);
 }
 
 public sealed class SummarizationOptions
