@@ -1,3 +1,9 @@
+/** "a", "a and b", "a, b and c". */
+function joinKeys(keys: readonly string[]): string {
+  if (keys.length <= 1) return keys.join("");
+  return `${keys.slice(0, -1).join(", ")} and ${keys[keys.length - 1]}`;
+}
+
 /**
  * UI copy for the gateway create/edit forms, kept local to this feature.
  */
@@ -33,16 +39,20 @@ export const gatewayFormContent = {
   ultraModeDisabledHint:
     "The selected model does not support ultra mode.",
   credentialsLabel: "Credentials",
-  credentialsEmptyNote:
-    "Stored credentials are never displayed. Saving replaces all stored credentials with the rows entered here — leave every row empty to keep the stored credentials.",
-  /** Credential keys each provider type reads; unknown types get no hint. */
-  credentialKeys: {
-    "anthropic-subscription": ["oauthAccessToken"],
-    "anthropic-api-key": ["apiKey", "baseUrl"],
-    "api-key": ["baseUrl", "apiKey"],
-  } as Readonly<Record<string, readonly string[]>>,
-  credentialsExpectedKeysHint: (keys: readonly string[]) =>
-    `Expected keys: ${keys.join(", ")}.`,
+  credentialsEditNote:
+    "Stored secrets are never shown. Leave a field empty to keep its saved value.",
+  credentialOptionalTag: "optional",
+  credentialSavedBadge: "saved",
+  credentialSavedPlaceholder: "Saved — leave empty to keep",
+  credentialShowLabel: "Show",
+  credentialHideLabel: "Hide",
+  credentialRemoveLabel: "Remove",
+  credentialUndoLabel: "Undo",
+  credentialWillBeRemoved: "Will be removed on save",
+  credentialMaskedValue: "••••••",
+  modelNeedsCredentialsHint: (keys: readonly string[]) =>
+    `Fill in ${joinKeys(keys)} to load the model list.`,
+  modelLoadFailedHint: (detail: string) => `Could not load models: ${detail}`,
   example: (value: string) => `e.g. ${value}`,
   credentialsUnexpectedKeysWarning: (keys: readonly string[], providerType: string) =>
     `${providerType} does not use ${keys.join(", ")}. ${keys.length === 1 ? "It" : "They"} will still be saved.`,
@@ -73,5 +83,6 @@ export const gatewayFormContent = {
     providerInvalid: "Choose a provider type.",
     credentialKeyRequired:
       "A credential row needs a key or an empty row to remove.",
+    credentialRequired: (key: string) => `Enter ${key}.`,
   },
 } as const;

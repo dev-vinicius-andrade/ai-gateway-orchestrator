@@ -186,7 +186,7 @@ public sealed class GatewayEnablementEndpointTests
 
         var body = await ReadJsonAsync(response, HttpStatusCode.OK);
         Assert.Equal(
-            """[{"providerType":"anthropic-subscription","enabled":true},{"providerType":"anthropic-api-key","enabled":true},{"providerType":"api-key","enabled":true}]""",
+            """[{"providerType":"anthropic-subscription","enabled":true,"credentials":[]},{"providerType":"anthropic-api-key","enabled":true,"credentials":[]},{"providerType":"api-key","enabled":true,"credentials":[]}]""",
             body.GetRawText());
     }
 
@@ -201,7 +201,7 @@ public sealed class GatewayEnablementEndpointTests
 
         var body = await ReadJsonAsync(response, HttpStatusCode.OK);
         Assert.Equal(
-            """[{"providerType":"anthropic-subscription","enabled":false},{"providerType":"anthropic-api-key","enabled":true},{"providerType":"api-key","enabled":true}]""",
+            """[{"providerType":"anthropic-subscription","enabled":false,"credentials":[]},{"providerType":"anthropic-api-key","enabled":true,"credentials":[]},{"providerType":"api-key","enabled":true,"credentials":[]}]""",
             body.GetRawText());
     }
 

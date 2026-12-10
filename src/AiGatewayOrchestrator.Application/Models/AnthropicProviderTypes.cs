@@ -14,4 +14,7 @@ public static class AnthropicProviderTypes
 
     public static bool IsAnthropic(string providerType) =>
         All.Contains(providerType, StringComparer.OrdinalIgnoreCase);
+
+    public static bool IsSubscription(string providerType) =>
+        string.Equals(providerType, Subscription, StringComparison.OrdinalIgnoreCase);
 }

@@ -7,12 +7,6 @@ import type { GatewayConfiguration, ModelInfo } from "../../api/types";
 import { renderInDataRouter } from "../../testing/renderInDataRouter";
 import { GatewayForm, type GatewayFormPayload } from "./GatewayForm";
 
-const listModelsMock = vi.hoisted(() => vi.fn());
-
-vi.mock("../../api/client", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../api/client")>();
-  return { ...actual, apiClient: { ...actual.apiClient, listModels: listModelsMock } };
-});
 
 const models: ModelInfo[] = [
   { id: "model-a", name: "Model A", supportsUltraMode: true },
@@ -29,6 +23,8 @@ const config: GatewayConfiguration = {
   ultraMode: true,
   enabled: true,
   providerTypeEnabled: true,
+  credentialKeys: ["oauthAccessToken"],
+  baseUrl: null,
   createdAt: "2026-01-01T00:00:00Z",
   updatedAt: "2026-01-01T00:00:00Z",
 };
@@ -37,8 +33,6 @@ const noop = (): void => {};
 
 beforeEach(() => {
   vi.clearAllMocks();
-  listModelsMock.mockReset();
-  listModelsMock.mockResolvedValue(models);
 });
 
 function Harness(props: {
@@ -50,6 +44,7 @@ function Harness(props: {
     <GatewayForm
       config={props.config}
       fetchModels={async () => props.models ?? models}
+      previewModels={async () => props.models ?? models}
       onSubmit={props.onSubmit}
       onCancel={noop}
     />
@@ -82,6 +77,7 @@ describe("GatewayForm tester: credentials write-only guarantees", () => {
     renderInDataRouter(<Harness config={config} onSubmit={onSubmit} />);
 
     await waitForModels();
+    await user.click(screen.getByRole("button", { name: "Add credential" }));
     await user.type(screen.getByLabelText("Key"), "apiKey");
     await user.type(screen.getByLabelText("Value"), "test-key-123");
     await user.clear(screen.getByLabelText("Key"));
@@ -99,6 +95,7 @@ describe("GatewayForm tester: credentials write-only guarantees", () => {
     renderInDataRouter(<Harness config={config} onSubmit={onSubmit} />);
 
     await waitForModels();
+    await user.click(screen.getByRole("button", { name: "Add credential" }));
     await user.type(screen.getByLabelText("Key"), "apiKey");
     expect(
       screen.getByText("Enter both a key and a value, or clear the row."),
@@ -118,6 +115,7 @@ describe("GatewayForm tester: credentials write-only guarantees", () => {
     renderInDataRouter(<Harness config={config} onSubmit={onSubmit} />);
 
     await waitForModels();
+    await user.click(screen.getByRole("button", { name: "Add credential" }));
     await user.type(screen.getByLabelText("Value"), "test-key-123");
     expect(
       screen.getByText("Enter both a key and a value, or clear the row."),
@@ -135,6 +133,7 @@ describe("GatewayForm tester: credentials write-only guarantees", () => {
     renderInDataRouter(<Harness config={config} onSubmit={onSubmit} />);
 
     await waitForModels();
+    await user.click(screen.getByRole("button", { name: "Add credential" }));
     await user.type(screen.getByLabelText("Key"), "   ");
     await user.type(screen.getByLabelText("Value"), "test-key-123");
     expect(
@@ -153,6 +152,7 @@ describe("GatewayForm tester: credentials write-only guarantees", () => {
     renderInDataRouter(<Harness config={config} onSubmit={onSubmit} />);
 
     await waitForModels();
+    await user.click(screen.getByRole("button", { name: "Add credential" }));
     await user.click(screen.getByRole("button", { name: "Add credential" }));
     const keys = screen.getAllByLabelText("Key");
     const values = screen.getAllByLabelText("Value");
@@ -188,6 +188,7 @@ describe("GatewayForm tester: credentials write-only guarantees", () => {
 
     await waitForModels();
     await user.click(screen.getByRole("button", { name: "Add credential" }));
+    await user.click(screen.getByRole("button", { name: "Add credential" }));
     const keys = screen.getAllByLabelText("Key");
     const values = screen.getAllByLabelText("Value");
     await user.type(keys[0], "apiKey");
@@ -207,6 +208,7 @@ describe("GatewayForm tester: credentials write-only guarantees", () => {
     renderInDataRouter(<Harness config={config} onSubmit={onSubmit} />);
 
     await waitForModels();
+    await user.click(screen.getByRole("button", { name: "Add credential" }));
     await user.type(screen.getByLabelText("Key"), "clé_sécurité");
     await user.type(screen.getByLabelText("Value"), "<script>alert(1)</script>");
     await user.click(screen.getByRole("button", { name: "Add credential" }));
@@ -224,20 +226,23 @@ describe("GatewayForm tester: credentials write-only guarantees", () => {
     });
   });
 
-  it("always includes credentials in the create payload, even empty", async () => {
+  it("the create payload carries the typed schema values and no blank ones", async () => {
     const user = userEvent.setup();
     const onSubmit = vi.fn().mockResolvedValue(undefined);
     renderInDataRouter(<Harness onSubmit={onSubmit} />);
 
     await waitForModels();
-    await user.type(screen.getByLabelText("Name"), "No creds");
+    await user.type(screen.getByLabelText("Name"), "Token only");
     await user.selectOptions(screen.getByRole("combobox", { name: "Model" }), "model-a");
+    await user.type(screen.getByLabelText("oauthAccessToken"), "sk-ant-oat01-token");
     await user.click(screen.getByRole("button", { name: "Create gateway" }));
 
     await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
     const payload = onSubmit.mock.calls[0][0];
     expect(payload.kind).toBe("create");
-    expect((payload.request as Record<string, unknown>).credentials).toEqual({});
+    expect((payload.request as Record<string, unknown>).credentials).toEqual({
+      oauthAccessToken: "sk-ant-oat01-token",
+    });
     expect("providerType" in (payload.request as object)).toBe(true);
   });
 });
@@ -284,6 +289,7 @@ describe("GatewayForm tester: client validation", () => {
     await user.type(screen.getByLabelText("Name"), "Big");
     await user.clear(screen.getByLabelText("Priority"));
     await user.type(screen.getByLabelText("Priority"), "999999");
+    await user.type(screen.getByLabelText("oauthAccessToken"), "tok");
     await user.selectOptions(screen.getByRole("combobox", { name: "Model" }), "model-a");
     await user.click(screen.getByRole("button", { name: "Create gateway" }));
 
@@ -298,6 +304,7 @@ describe("GatewayForm tester: client validation", () => {
 
     await waitForModels();
     await user.type(screen.getByLabelText("Name"), "   ");
+    await user.type(screen.getByLabelText("oauthAccessToken"), "tok");
     await user.selectOptions(screen.getByRole("combobox", { name: "Model" }), "model-a");
     await user.click(screen.getByRole("button", { name: "Create gateway" }));
 
@@ -406,11 +413,11 @@ describe("GatewayForm tester: accessibility (static)", () => {
     renderInDataRouter(<Harness onSubmit={vi.fn()} />);
 
     await screen.findByRole("combobox", { name: "Model" });
-    for (const label of ["Name", "Provider type", "Priority", "Model", "Effort level", "Ultra mode", "Key", "Value"]) {
+    for (const label of ["Name", "Provider type", "Priority", "Model", "Effort level", "Ultra mode", "oauthAccessToken"]) {
       expect(screen.getByLabelText(label), `label: ${label}`).toBeInTheDocument();
     }
     expect(screen.getByRole("button", { name: "Add credential" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Remove credential row 1" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Show oauthAccessToken" })).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "Create gateway" }));
     const alerts = screen.getAllByRole("alert");

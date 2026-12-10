@@ -2,14 +2,14 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import type { GatewayConfiguration, ModelInfo } from "../../api/types";
-import { installFetchStub, renderApp } from "../../testing/appHarness";
+import type { ModelInfo } from "../../api/types";
+import { installFetchStub, renderApp, type GatewayFixture } from "../../testing/appHarness";
 
 const models: ModelInfo[] = [
   { id: "model-a", name: "Model A", supportsUltraMode: true },
 ];
 
-const primary: GatewayConfiguration = {
+const primary: GatewayFixture = {
   id: "gw-1",
   name: "Primary",
   providerType: "anthropic-subscription",

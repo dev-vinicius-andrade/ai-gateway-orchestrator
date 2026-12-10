@@ -22,8 +22,28 @@ export interface GatewayConfiguration {
    * client normalizes that to true.
    */
   providerTypeEnabled: boolean;
+  /**
+   * Names of the stored credentials (never values), in schema order then
+   * alphabetical. Older backends omit it; the client normalizes that to [].
+   */
+  credentialKeys: string[];
+  /**
+   * The stored baseUrl credential (an address, not a secret); null when none.
+   * Older backends omit it; the client normalizes that to null.
+   */
+  baseUrl: string | null;
   createdAt: string;
   updatedAt: string;
+}
+
+/** One credential a provider type reads, as the server declares it. */
+export interface CredentialField {
+  key: string;
+  required: boolean;
+  /** Secret values are masked; non-secret ones are addresses. */
+  secret: boolean;
+  example: string;
+  description: string;
 }
 
 /** GET /api/provider-types item. */
@@ -31,6 +51,11 @@ export interface ProviderTypeInfo {
   providerType: string;
   /** False when the server configuration turns the type off. */
   enabled: boolean;
+  /**
+   * Credentials the type reads, in display order. Null when an older backend
+   * omits the schema: the form then uses its built-in fallback.
+   */
+  credentials: CredentialField[] | null;
 }
 
 export interface ModelInfo {
@@ -104,7 +129,17 @@ export interface UpdateGatewayConfigurationRequest {
   ultraMode?: boolean;
   /** Omitted keeps the stored value. */
   enabled?: boolean;
+  /** Per key: non-blank values set or replace that key; others are kept. */
   credentials?: Credentials;
+  /** Stored keys to delete (applied before `credentials`). */
+  removeCredentialKeys?: string[];
+}
+
+/** POST /api/models/{providerType}/preview body. */
+export interface ModelPreviewRequest {
+  credentials: Credentials;
+  /** When set, that gateway's stored credentials are the base. */
+  gatewayId: string | null;
 }
 
 export type PromptRole = "system" | "user" | "assistant";

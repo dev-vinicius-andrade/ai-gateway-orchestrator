@@ -1,7 +1,8 @@
 import { useCallback, useMemo, useState } from "react";
 
 import type { CreateGatewayConfigurationRequest, Credentials, EffortLevel, GatewayConfiguration, ProviderType, UpdateGatewayConfigurationRequest } from "../api/types";
-import { makeInitialValues, validateGatewayForm, type GatewayFormField, type GatewayFormErrors, type GatewayFormValidationOptions, type GatewayFormValues } from "../features/gateway-form/validation";
+import { typedSchemaCredentials } from "../features/gateway-form/credentialSchema";
+import { makeInitialValues, prefilledCredentials, validateGatewayForm, type GatewayFormField, type GatewayFormErrors, type GatewayFormValidationOptions, type GatewayFormValues } from "../features/gateway-form/validation";
 
 function trimCredentials(credentials: Credentials): Credentials {
   const result: Credentials = {};
@@ -36,7 +37,8 @@ export function useGatewayForm(initial?: GatewayFormValues, options: GatewayForm
     return found;
   }, [values, providerLocked]);
 
-  const createRequest = useCallback((): CreateGatewayConfigurationRequest => {
+  /** `schemaKeys`: the credential keys of the current provider type's schema. */
+  const createRequest = useCallback((schemaKeys: readonly string[] = []): CreateGatewayConfigurationRequest => {
     return {
       name: values.name.trim(),
       // validate() rejects anything but a ProviderType before a create request.
@@ -46,12 +48,15 @@ export function useGatewayForm(initial?: GatewayFormValues, options: GatewayForm
       effortLevel: values.effortLevel,
       ultraMode: values.ultraMode,
       enabled: values.enabled,
-      credentials: trimCredentials(values.credentials),
+      credentials: {
+        ...typedSchemaCredentials(schemaKeys, values.schemaCredentials),
+        ...trimCredentials(values.credentials),
+      },
     };
   }, [values]);
 
   const updateRequest = useCallback(
-    (config: GatewayConfiguration): UpdateGatewayConfigurationRequest => {
+    (config: GatewayConfiguration, schemaKeys: readonly string[] = []): UpdateGatewayConfigurationRequest => {
       const req: UpdateGatewayConfigurationRequest = {};
       if (values.name.trim() !== config.name) req.name = values.name.trim();
       if (Number(values.priority) !== config.priority) req.priority = Number(values.priority);
@@ -59,10 +64,19 @@ export function useGatewayForm(initial?: GatewayFormValues, options: GatewayForm
       if (values.effortLevel !== config.effortLevel) req.effortLevel = values.effortLevel as EffortLevel;
       if (values.ultraMode !== config.ultraMode) req.ultraMode = values.ultraMode;
       if (values.enabled !== config.enabled) req.enabled = values.enabled;
-      const credentials = trimCredentials(values.credentials);
-      // Credentials are write-only: include only when new values were entered,
-      // otherwise the backend would wipe the stored ones.
+      // Updates are per key: send only values typed now (blank keeps the
+      // stored value) and the keys marked for removal.
+      const credentials = {
+        ...typedSchemaCredentials(
+          schemaKeys,
+          values.schemaCredentials,
+          prefilledCredentials(config),
+          values.removeCredentialKeys,
+        ),
+        ...trimCredentials(values.credentials),
+      };
       if (Object.keys(credentials).length > 0) req.credentials = credentials;
+      if (values.removeCredentialKeys.length > 0) req.removeCredentialKeys = [...values.removeCredentialKeys];
       return req;
     },
     [values],

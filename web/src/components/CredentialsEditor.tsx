@@ -15,6 +15,13 @@ export interface CredentialsEditorProps {
   onKeysChange?(keys: string[]): void;
   /** Placeholder of the key inputs. */
   keyPlaceholder?: string;
+  /**
+   * Start with no rows (the add button adds them) and allow removing the
+   * last one. Default: at least one row is always shown.
+   */
+  startEmpty?: boolean;
+  /** Keys owned by other fields: a row using one counts as a repeated key. */
+  reservedKeys?: readonly string[];
 }
 
 /** Where focus goes after the rows change: a row's key input or the add button. */
@@ -25,6 +32,8 @@ interface CredentialRow {
   key: string;
   value: string;
 }
+
+const NO_KEYS: readonly string[] = [];
 
 let nextRowId = 0;
 function makeRow(key = "", value = ""): CredentialRow {
@@ -38,9 +47,9 @@ function isIncompleteRow(row: CredentialRow): boolean {
   return (key !== "" && row.value === "") || (key === "" && row.value !== "");
 }
 
-/** Row ids whose trimmed key was already used by an earlier row. */
-function duplicateRowIds(rows: CredentialRow[]): ReadonlySet<number> {
-  const seenKeys = new Set<string>();
+/** Row ids whose trimmed key was already used by an earlier row or is reserved. */
+function duplicateRowIds(rows: CredentialRow[], reservedKeys: readonly string[]): ReadonlySet<number> {
+  const seenKeys = new Set<string>(reservedKeys);
   const duplicates = new Set<number>();
   for (const row of rows) {
     const key = row.key.trim();
@@ -79,13 +88,17 @@ export function CredentialsEditor({
   onDuplicateCountChange,
   onKeysChange,
   keyPlaceholder = "e.g. apiKey",
+  startEmpty = false,
+  reservedKeys = NO_KEYS,
 }: CredentialsEditorProps) {
   const [rows, setRows] = useState<CredentialRow[]>(() =>
     Object.keys(value).length > 0
       ? Object.entries(value).map(([key, rowValue]) => makeRow(key, rowValue))
-      : [makeRow()],
+      : startEmpty
+        ? []
+        : [makeRow()],
   );
-  const duplicates = duplicateRowIds(rows);
+  const duplicates = duplicateRowIds(rows, reservedKeys);
   const keyInputs = useRef(new Map<number, HTMLInputElement>());
   const addButtonRef = useRef<HTMLButtonElement>(null);
   const pendingFocus = useRef<FocusTarget | null>(null);
@@ -135,7 +148,7 @@ export function CredentialsEditor({
     const remaining = rows.filter((row) => row.rowId !== rowId);
     const next = remaining[index];
     pendingFocus.current = next ? { kind: "row", rowId: next.rowId } : { kind: "add" };
-    updateRows(remaining.length > 0 ? remaining : [makeRow()]);
+    updateRows(remaining.length > 0 || startEmpty ? remaining : [makeRow()]);
   }
 
   function registerKeyInput(rowId: number, element: HTMLInputElement | null) {

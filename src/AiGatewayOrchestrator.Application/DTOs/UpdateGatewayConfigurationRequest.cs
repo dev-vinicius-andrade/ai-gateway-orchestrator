@@ -10,5 +10,11 @@ public sealed class UpdateGatewayConfigurationRequest
 
     /// <summary>The per-gateway switch; omitted or null keeps the stored value.</summary>
     public bool? Enabled { get; set; }
+
+    /// <summary>Per key: a non-blank value sets or replaces that key, a blank value keeps the stored one.
+    /// Omitted or empty keeps every stored credential.</summary>
     public Dictionary<string, string>? Credentials { get; set; }
+
+    /// <summary>Keys to delete, applied before <see cref="Credentials"/>.</summary>
+    public List<string>? RemoveCredentialKeys { get; set; }
 }

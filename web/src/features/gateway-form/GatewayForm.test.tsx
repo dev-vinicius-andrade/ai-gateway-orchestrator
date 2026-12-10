@@ -5,16 +5,12 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ApiError } from "../../api/client";
-import type { GatewayConfiguration, ModelInfo, ProviderType } from "../../api/types";
+import type { Credentials, GatewayConfiguration, ModelInfo, ProviderTypeInfo } from "../../api/types";
 import { renderInDataRouter } from "../../testing/renderInDataRouter";
 import { GatewayForm, type GatewayFormPayload } from "./GatewayForm";
 
-const listModelsMock = vi.hoisted(() => vi.fn());
-
-vi.mock("../../api/client", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../api/client")>();
-  return { ...actual, apiClient: { ...actual.apiClient, listModels: listModelsMock } };
-});
+const previewMock = vi.fn<(providerType: string, credentials: Credentials) => Promise<ModelInfo[]>>();
+const storedModelsMock = vi.fn<(providerType: string) => Promise<ModelInfo[]>>();
 
 const models: ModelInfo[] = [
   { id: "model-a", name: "Model A", supportsUltraMode: true },
@@ -31,23 +27,27 @@ const config: GatewayConfiguration = {
   ultraMode: true,
   enabled: true,
   providerTypeEnabled: true,
+  credentialKeys: ["oauthAccessToken"],
+  baseUrl: null,
   createdAt: "2026-01-01T00:00:00Z",
   updatedAt: "2026-01-01T00:00:00Z",
 };
 
 const noop = (): void => {};
 
-function providerTypesDisablingSubscription() {
+function providerTypesDisablingSubscription(): Promise<ProviderTypeInfo[]> {
   return Promise.resolve([
-    { providerType: "anthropic-subscription", enabled: false },
-    { providerType: "anthropic-api-key", enabled: true },
-    { providerType: "api-key", enabled: true },
+    { providerType: "anthropic-subscription", enabled: false, credentials: null },
+    { providerType: "anthropic-api-key", enabled: true, credentials: null },
+    { providerType: "api-key", enabled: true, credentials: null },
   ]);
 }
 
 beforeEach(() => {
-  listModelsMock.mockReset();
-  listModelsMock.mockResolvedValue(models);
+  previewMock.mockReset();
+  previewMock.mockResolvedValue(models);
+  storedModelsMock.mockReset();
+  storedModelsMock.mockResolvedValue(models);
 });
 
 function Harness(props: {
@@ -58,7 +58,8 @@ function Harness(props: {
   return (
     <GatewayForm
       config={props.config}
-      fetchModels={(type: ProviderType) => listModelsMock(type)}
+      fetchModels={(type) => storedModelsMock(type)}
+      previewModels={(type, credentials) => previewMock(type, credentials)}
       onSubmit={async (payload) => {
         setSubmitting(true);
         await props.onSubmit(payload);
@@ -77,6 +78,7 @@ async function waitForModels() {
 async function fillValidCreateForm(user: ReturnType<typeof userEvent.setup>) {
   await waitForModels();
   await user.type(screen.getByLabelText("Name"), "My gateway");
+  await user.type(screen.getByLabelText("oauthAccessToken"), "sk-ant-oat01-token");
   await user.type(screen.getByLabelText("Priority"), "3");
   await user.selectOptions(screen.getByRole("combobox", { name: "Model" }), "model-a");
 }
@@ -93,8 +95,8 @@ describe("GatewayForm (create)", () => {
     await user.type(screen.getByLabelText("Priority"), "3");
     await user.selectOptions(screen.getByRole("combobox", { name: "Model" }), "model-a");
     await user.selectOptions(screen.getByLabelText("Provider type"), "api-key");
-    await user.type(screen.getByLabelText("Key"), "apiKey");
-    await user.type(screen.getByLabelText("Value"), "secret");
+    await user.type(screen.getByLabelText("baseUrl"), "https://api.example.test");
+    await user.type(screen.getByLabelText("apiKey"), "secret");
     await user.click(screen.getByRole("button", { name: "Create gateway" }));
 
     await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
@@ -108,7 +110,7 @@ describe("GatewayForm (create)", () => {
         effortLevel: "medium",
         ultraMode: false,
         enabled: true,
-        credentials: { apiKey: "secret" },
+        credentials: { baseUrl: "https://api.example.test", apiKey: "secret" },
       },
     });
   });
@@ -132,7 +134,7 @@ describe("GatewayForm (create)", () => {
     const user = userEvent.setup();
     renderInDataRouter(
       <GatewayForm
-        fetchModels={(type) => listModelsMock(type)}
+        previewModels={(type, credentials) => previewMock(type, credentials)}
         fetchProviderTypes={providerTypesDisablingSubscription}
         onSubmit={vi.fn().mockResolvedValue(undefined)}
         onCancel={noop}
@@ -153,7 +155,7 @@ describe("GatewayForm (create)", () => {
     const fetchProviderTypes = vi.fn().mockRejectedValue(new TypeError("Failed to fetch"));
     renderInDataRouter(
       <GatewayForm
-        fetchModels={(type) => listModelsMock(type)}
+        previewModels={(type, credentials) => previewMock(type, credentials)}
         fetchProviderTypes={fetchProviderTypes}
         onSubmit={vi.fn().mockResolvedValue(undefined)}
         onCancel={noop}
@@ -191,7 +193,7 @@ describe("GatewayForm (create)", () => {
   });
 
   it("leaves ultra mode free when the model list falls back to manual entry", async () => {
-    listModelsMock.mockRejectedValue(new Error("down"));
+    previewMock.mockRejectedValue(new Error("down"));
     renderInDataRouter(<Harness onSubmit={vi.fn()} />);
 
     const toggle = await screen.findByRole("checkbox", { name: "Ultra mode" });
@@ -229,8 +231,12 @@ describe("GatewayForm (edit)", () => {
   it("shows the write-only credentials note and starts empty", () => {
     renderInDataRouter(<Harness config={config} onSubmit={vi.fn()} />);
 
-    expect(screen.getByText(/Stored credentials are never displayed/)).toBeInTheDocument();
-    expect(screen.getByLabelText("Key")).toHaveValue("");
+    expect(
+      screen.getByText("Stored secrets are never shown. Leave a field empty to keep its saved value."),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/Saving replaces all stored credentials/)).not.toBeInTheDocument();
+    expect(screen.getByLabelText("oauthAccessToken")).toHaveValue("");
+    expect(screen.queryByLabelText("Key")).not.toBeInTheDocument();
   });
 
   it("PUTs only the changed fields and omits credentials untouched", async () => {
@@ -280,14 +286,13 @@ describe("GatewayForm (edit)", () => {
     renderInDataRouter(<Harness config={config} onSubmit={onSubmit} />);
 
     await waitForModels();
-    await user.type(screen.getByLabelText("Key"), "apiKey");
-    await user.type(screen.getByLabelText("Value"), "replaced");
+    await user.type(screen.getByLabelText("oauthAccessToken"), "replaced");
     await user.click(screen.getByRole("button", { name: "Save gateway" }));
 
     await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
     expect(onSubmit).toHaveBeenCalledWith({
       kind: "update",
-      request: { credentials: { apiKey: "replaced" } },
+      request: { credentials: { oauthAccessToken: "replaced" } },
     });
   });
 

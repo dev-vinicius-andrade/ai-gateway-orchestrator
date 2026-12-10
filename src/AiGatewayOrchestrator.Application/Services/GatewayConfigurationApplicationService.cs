@@ -4,6 +4,7 @@ using AiGatewayOrchestrator.Application.Models;
 using AiGatewayOrchestrator.Domain.Entities;
 using AiGatewayOrchestrator.Domain.Exceptions;
 using AiGatewayOrchestrator.Domain.Interfaces;
+using AiGatewayOrchestrator.Domain.Records;
 using AiGatewayOrchestrator.Domain.ValueObjects;
 
 namespace AiGatewayOrchestrator.Application.Services;
@@ -13,12 +14,14 @@ public sealed class GatewayConfigurationApplicationService(
     IEnumerable<IGatewayProvider> providers,
     IProviderTypePolicy providerTypePolicy) : IGatewayConfigurationApplicationService
 {
+    private static readonly IReadOnlyDictionary<string, string> NoCredentials = new Dictionary<string, string>();
     public async Task<GatewayConfigurationResponse> CreateAsync(
         CreateGatewayConfigurationRequest request,
         CancellationToken cancellationToken = default)
     {
         var configuration = MapToEntity(request);
         EnsureProviderSupported(configuration.ProviderType);
+        EnsureRequiredCredentials(configuration);
         var saved = await repository.AddAsync(configuration, cancellationToken);
         return ToResponse(saved);
     }
@@ -42,6 +45,7 @@ public sealed class GatewayConfigurationApplicationService(
     {
         var configuration = await FetchOrThrowAsync(id, cancellationToken);
         ApplyUpdates(configuration, request);
+        EnsureRequiredCredentials(configuration);
         await repository.UpdateAsync(configuration, cancellationToken);
         return ToResponse(configuration);
     }
@@ -74,6 +78,64 @@ public sealed class GatewayConfigurationApplicationService(
         var provider = ResolveProviderOrThrow(configuration.ProviderType);
         var models = await provider.ListModelsAsync(configuration.Credentials, cancellationToken);
         return models.Select(m => (ModelInfoResponse)m).ToList();
+    }
+
+    public async Task<IReadOnlyList<ModelInfoResponse>> PreviewModelsAsync(
+        string providerType,
+        PreviewModelsRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+
+        var provider = ResolveProviderOrThrow(providerType);
+        var stored = await StoredCredentialsForPreviewAsync(request.GatewayId, providerType, cancellationToken);
+        var credentials = GatewayConfiguration.MergeCredentials(stored, [], request.Credentials ?? NoCredentials);
+        var models = await ListPreviewModelsAsync(provider, providerType, credentials, cancellationToken);
+        return models.Select(m => (ModelInfoResponse)m).ToList();
+    }
+
+    private async Task<IReadOnlyDictionary<string, string>> StoredCredentialsForPreviewAsync(
+        Guid? gatewayId,
+        string providerType,
+        CancellationToken cancellationToken)
+    {
+        if (gatewayId is not { } id)
+            return NoCredentials;
+
+        var configuration = await FetchOrThrowAsync(id, cancellationToken);
+        EnsureSameProviderType(configuration, providerType);
+        return configuration.Credentials;
+    }
+
+    private static void EnsureSameProviderType(GatewayConfiguration configuration, string providerType)
+    {
+        if (string.Equals(configuration.ProviderType, providerType, StringComparison.OrdinalIgnoreCase))
+            return;
+
+        throw InvalidGatewayConfigurationException.ProviderTypeMismatch(configuration.Id, configuration.ProviderType, providerType);
+    }
+
+    // A subscription preview always answers with the built-in catalog: no token is sent anywhere.
+    private static Task<IReadOnlyList<ModelInfo>> ListPreviewModelsAsync(
+        IGatewayProvider provider,
+        string providerType,
+        IReadOnlyDictionary<string, string> credentials,
+        CancellationToken cancellationToken)
+    {
+        if (AnthropicProviderTypes.IsSubscription(providerType))
+            return provider.ListModelsAsync(credentials: null, cancellationToken);
+
+        EnsureListable(provider, credentials);
+        return provider.ListModelsAsync(credentials, cancellationToken);
+    }
+
+    private static void EnsureListable(IGatewayProvider provider, IReadOnlyDictionary<string, string> credentials)
+    {
+        var missing = CredentialSchema.From(provider.CredentialFields).MissingRequiredKeys(credentials);
+        if (missing.Count == 0)
+            return;
+
+        throw InvalidGatewayConfigurationException.MissingCredentialsForModelListing(missing);
     }
 
     public async Task<GatewayConfigurationResponse> CreateClaudeCodeCopyAsync(Guid id, CancellationToken cancellationToken = default)
@@ -135,7 +197,17 @@ public sealed class GatewayConfigurationApplicationService(
             request.Enabled ?? true);
 
     private GatewayConfigurationResponse ToResponse(GatewayConfiguration configuration) =>
-        GatewayConfigurationResponse.From(configuration, providerTypePolicy.IsEnabled(configuration.ProviderType));
+        GatewayConfigurationResponse.From(
+            configuration,
+            providerTypePolicy.IsEnabled(configuration.ProviderType),
+            CredentialSchemaOf(configuration.ProviderType));
+
+    private CredentialSchema CredentialSchemaOf(string providerType) =>
+        ProviderTypePolicy.CredentialSchemaOf(providers, providerType);
+
+    // Stored types no provider handles have an empty schema, so they keep their current behaviour.
+    private void EnsureRequiredCredentials(GatewayConfiguration configuration) =>
+        CredentialSchemaOf(configuration.ProviderType).EnsureSatisfiedBy(configuration.ProviderType, configuration.Credentials);
 
     private async Task<GatewayConfiguration> FetchOrThrowAsync(Guid id, CancellationToken cancellationToken)
     {
@@ -160,8 +232,7 @@ public sealed class GatewayConfigurationApplicationService(
         if (request.UltraMode.HasValue)
             configuration.ToggleUltraMode(request.UltraMode.Value);
 
-        if (request.Credentials is not null)
-            configuration.UpdateCredentials(request.Credentials);
+        configuration.ReviseCredentials(request.RemoveCredentialKeys ?? [], request.Credentials ?? NoCredentials);
 
         if (request.Enabled.HasValue)
             ApplyEnabled(configuration, request.Enabled.Value);

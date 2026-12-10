@@ -16,4 +16,22 @@ public sealed class ModelsController(IGatewayConfigurationApplicationService ser
         var models = await service.ListModelsAsync(providerType, cancellationToken);
         return Ok(models);
     }
+
+    /// <summary>
+    /// Lists models with credentials that are not saved (the gateway form). With <c>gatewayId</c>
+    /// that gateway's stored credentials are the base and the non-blank <c>credentials</c> override them.
+    /// </summary>
+    [HttpPost("{providerType}/preview")]
+    [ProducesResponseType(typeof(IReadOnlyList<ModelInfoResponse>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status502BadGateway)]
+    public async Task<IActionResult> PreviewAsync(
+        string providerType,
+        [FromBody] PreviewModelsRequest request,
+        CancellationToken cancellationToken)
+    {
+        var models = await service.PreviewModelsAsync(providerType, request, cancellationToken);
+        return Ok(models);
+    }
 }

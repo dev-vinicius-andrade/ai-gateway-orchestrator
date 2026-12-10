@@ -2,8 +2,8 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import type { GatewayConfiguration, ModelInfo } from "../../api/types";
-import { installFetchStub, renderApp } from "../../testing/appHarness";
+import type { ModelInfo } from "../../api/types";
+import { installFetchStub, renderApp, type GatewayFixture } from "../../testing/appHarness";
 
 const providerModels: ModelInfo[] = [
   { id: "provider-a", name: "Provider A", supportsUltraMode: true },
@@ -14,7 +14,7 @@ const gatewayModels: ModelInfo[] = [
   { id: "model-b", name: "Gateway Model B", supportsUltraMode: false },
 ];
 
-function config(overrides: Partial<GatewayConfiguration> = {}): GatewayConfiguration {
+function config(overrides: Partial<GatewayFixture> = {}): GatewayFixture {
   return {
     id: "gw-1",
     name: "Primary",
@@ -81,6 +81,8 @@ describe("edit form: per-gateway model list", () => {
     renderApp("/gateways/gw-1/edit");
 
     expect(await screen.findByRole("textbox", { name: "Model" })).toHaveValue("claude-saved");
+    // The gateway list's own error explains the manual entry.
+    expect(screen.getByText("Could not load models: Listing models for gateway gw-1 failed")).toBeInTheDocument();
   });
 
   it("keeps the saved model selected when the gateway list does not include it, and saves it unchanged", async () => {
@@ -119,14 +121,69 @@ describe("edit form: per-gateway model list", () => {
     ).toBeInTheDocument();
   });
 
-  it("the create page keeps using the provider-type list", async () => {
+  it("the create page previews the list instead of the server-wide provider list", async () => {
     const api = installFetchStub({ models: providerModels, gatewayModels });
     renderApp("/gateways/new");
 
     await screen.findByRole("option", { name: "Provider A" });
-    expect(api.requests("GET", "/api/models/anthropic-subscription")).toHaveLength(1);
+    expect(api.requests("POST", "/api/models/anthropic-subscription/preview")).toHaveLength(1);
+    expect(api.requests("GET", "/api/models/")).toHaveLength(0);
     expect(
       api.log.filter((entry) => entry.url.endsWith("/models") && entry.url.includes("gateway-configurations")),
     ).toHaveLength(0);
+  });
+
+  it("previews with the gateway id and the typed values once new credentials are typed", async () => {
+    const previewed: ModelInfo[] = [{ id: "fresh", name: "Fresh model", supportsUltraMode: false }];
+    const api = installFetchStub({
+      initialConfigs: [
+        config({
+          providerType: "api-key",
+          credentialKeys: ["baseUrl", "apiKey"],
+          baseUrl: "https://old.example.test",
+        }),
+      ],
+      gatewayModels,
+      previewModels: previewed,
+    });
+    const user = userEvent.setup();
+    renderApp("/gateways/gw-1/edit");
+
+    await screen.findByRole("option", { name: "Gateway Model A" });
+    expect(screen.getByLabelText("baseUrl")).toHaveValue("https://old.example.test");
+    expect(api.requests("POST", "/api/models/")).toHaveLength(0);
+
+    await user.type(screen.getByLabelText("apiKey"), "sk-rotated");
+    await screen.findByRole("option", { name: "Fresh model" });
+    const previews = api.requests("POST", "/api/models/api-key/preview");
+    expect(previews).toHaveLength(1);
+    expect(previews[0].body).toEqual({ credentials: { apiKey: "sk-rotated" }, gatewayId: "gw-1" });
+    // The saved model stays selectable though the new list lacks it.
+    expect(modelSelect()).toHaveValue("model-a");
+  });
+
+  it("saves per-key credential changes and shows the new state on reopen", async () => {
+    const api = installFetchStub({
+      initialConfigs: [
+        config({
+          providerType: "anthropic-api-key",
+          credentialKeys: ["apiKey", "baseUrl", "orgId"],
+          baseUrl: "https://compatible.example.test",
+        }),
+      ],
+      gatewayModels,
+    });
+    const user = userEvent.setup();
+    const { router } = renderApp("/gateways/gw-1/edit");
+
+    await screen.findByRole("option", { name: "Gateway Model A" });
+    await user.click(screen.getByRole("button", { name: "Remove baseUrl" }));
+    await user.click(screen.getByRole("button", { name: "Remove orgId" }));
+    await user.click(screen.getByRole("button", { name: "Save gateway" }));
+
+    await waitFor(() => expect(api.requests("PUT")).toHaveLength(1));
+    expect(api.requests("PUT")[0].body).toEqual({ removeCredentialKeys: ["baseUrl", "orgId"] });
+    await waitFor(() => expect(router.state.location.pathname).toBe("/gateways"));
+    expect(api.store.get("gw-1")).toMatchObject({ credentialKeys: ["apiKey"], baseUrl: null });
   });
 });

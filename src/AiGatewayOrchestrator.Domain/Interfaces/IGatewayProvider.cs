@@ -8,6 +8,12 @@ public interface IGatewayProvider
     /// (e.g. "api-key"); listed to callers when a configuration names an unsupported type.</summary>
     string ProviderType { get; }
 
+    /// <summary>
+    /// The credentials this provider type reads, in display order: the single source of truth for
+    /// the provider-types listing and for the required-key check on create and update.
+    /// </summary>
+    IReadOnlyList<CredentialField> CredentialFields { get; }
+
     bool CanHandle(string providerType);
     Task<GatewayResponse> SendPromptAsync(GatewayPrompt prompt, CancellationToken cancellationToken = default);
 

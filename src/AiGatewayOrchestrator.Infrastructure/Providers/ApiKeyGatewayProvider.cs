@@ -26,7 +26,17 @@ internal sealed class ApiKeyGatewayProvider(
 
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
+    private static readonly IReadOnlyList<CredentialField> Fields =
+    [
+        new(BaseUrlKey, Required: true, Secret: false,
+            Example: "https://api.openai.com", Description: "Base URL of the OpenAI-compatible service, without /v1."),
+        new(ApiKeyKey, Required: true, Secret: true,
+            Example: "sk-...", Description: "API key of that service."),
+    ];
+
     public string ProviderType => "api-key";
+
+    public IReadOnlyList<CredentialField> CredentialFields => Fields;
 
     public bool CanHandle(string providerType) =>
         string.Equals(providerType, ProviderType, StringComparison.OrdinalIgnoreCase);

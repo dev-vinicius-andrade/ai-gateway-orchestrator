@@ -11,14 +11,19 @@ import { useAsync } from "../hooks/useAsync";
 
 /**
  * Models listed with this gateway's own stored credentials; on any failure
- * (404, 502, network) falls back to the provider-type list. If that fails or
- * is empty too, the form offers manual model entry.
+ * (404, 502, network) falls back to the provider-type list. If that fails
+ * too, the gateway list's error is reported and the form offers manual entry.
  */
 function fetchGatewayModels(id: string, providerType: string): Promise<ModelInfo[]> {
-  return apiClient
-    .listGatewayModels(id)
-    .catch(() => apiClient.listModels(providerType));
+  return apiClient.listGatewayModels(id).catch((gatewayError: unknown) =>
+    apiClient.listModels(providerType).catch(() => {
+      throw gatewayError;
+    }),
+  );
 }
+
+/** Module-level so the form's provider-type request runs once per mount. */
+const fetchProviderTypes = () => apiClient.fetchProviderTypes();
 
 export function GatewayEditPage() {
   const navigate = useNavigate();
@@ -88,6 +93,10 @@ export function GatewayEditPage() {
       <GatewayForm
         config={state.data}
         fetchModels={(providerType) => fetchGatewayModels(config.id, providerType)}
+        previewModels={(providerType, credentials, signal) =>
+          apiClient.previewModels(providerType, credentials, config.id, signal)
+        }
+        fetchProviderTypes={fetchProviderTypes}
         onSubmit={handleSave}
         onCancel={() => navigate("/gateways")}
         submitting={saving}

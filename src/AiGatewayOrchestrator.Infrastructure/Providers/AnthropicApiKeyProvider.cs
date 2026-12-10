@@ -1,4 +1,5 @@
 using AiGatewayOrchestrator.Application.Models;
+using AiGatewayOrchestrator.Domain.Records;
 using AiGatewayOrchestrator.Infrastructure.Configuration;
 using Microsoft.Extensions.Options;
 
@@ -12,5 +13,15 @@ namespace AiGatewayOrchestrator.Infrastructure.Providers;
 internal sealed class AnthropicApiKeyProvider(HttpClient http, IOptions<AnthropicGatewayOptions> options)
     : AnthropicGatewayProvider(http, options)
 {
+    private static readonly IReadOnlyList<CredentialField> Fields =
+    [
+        new(AnthropicAuth.ApiKeyKey, Required: true, Secret: true,
+            Example: "sk-ant-api03-...", Description: "Anthropic API key, or the key of an Anthropic-compatible service."),
+        new(AnthropicAuth.BaseUrlKey, Required: false, Secret: false,
+            Example: "https://api.anthropic.com", Description: "Only for an Anthropic-compatible service; leave empty for Anthropic."),
+    ];
+
     public override string ProviderType => AnthropicProviderTypes.ApiKey;
+
+    public override IReadOnlyList<CredentialField> CredentialFields => Fields;
 }

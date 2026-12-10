@@ -1,4 +1,6 @@
+using AiGatewayOrchestrator.Application.Models;
 using AiGatewayOrchestrator.Domain.Entities;
+using AiGatewayOrchestrator.Domain.ValueObjects;
 
 namespace AiGatewayOrchestrator.Application.DTOs;
 
@@ -19,11 +21,24 @@ public sealed class GatewayConfigurationResponse
     /// gateway's provider type. The gateway is active only when both flags are true.</summary>
     public bool ProviderTypeEnabled { get; set; }
 
+    /// <summary>Names of the stored credentials (never their values): the provider type's declared
+    /// keys first in schema order, then any other key alphabetically.</summary>
+    public IReadOnlyList<string> CredentialKeys { get; set; } = [];
+
+    /// <summary>The stored <c>baseUrl</c> credential (an address, not a secret); null when none is stored.</summary>
+    public string? BaseUrl { get; set; }
+
     public DateTimeOffset CreatedAt { get; set; }
     public DateTimeOffset UpdatedAt { get; set; }
 
-    /// <summary>Maps a configuration; <paramref name="providerTypeEnabled"/> comes from the server configuration, not the entity.</summary>
-    public static GatewayConfigurationResponse From(GatewayConfiguration entity, bool providerTypeEnabled) =>
+    /// <summary>
+    /// Maps a configuration; <paramref name="providerTypeEnabled"/> comes from the server configuration and
+    /// <paramref name="credentialSchema"/> from the provider handling its type, not from the entity.
+    /// </summary>
+    public static GatewayConfigurationResponse From(
+        GatewayConfiguration entity,
+        bool providerTypeEnabled,
+        CredentialSchema credentialSchema) =>
         new()
         {
             Id = entity.Id,
@@ -35,7 +50,14 @@ public sealed class GatewayConfigurationResponse
             UltraMode = entity.UltraMode,
             Enabled = entity.Enabled,
             ProviderTypeEnabled = providerTypeEnabled,
+            CredentialKeys = credentialSchema.OrderKeys(entity.Credentials.Keys),
+            BaseUrl = StoredBaseUrl(entity),
             CreatedAt = entity.CreatedAt,
             UpdatedAt = entity.UpdatedAt,
         };
+
+    private static string? StoredBaseUrl(GatewayConfiguration entity) =>
+        entity.Credentials.TryGetValue(ApiKeyProviderType.BaseUrlCredential, out var baseUrl) && !string.IsNullOrWhiteSpace(baseUrl)
+            ? baseUrl
+            : null;
 }

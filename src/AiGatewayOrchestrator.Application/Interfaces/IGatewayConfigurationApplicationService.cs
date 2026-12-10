@@ -18,6 +18,20 @@ public interface IGatewayConfigurationApplicationService
     Task<IReadOnlyList<ModelInfoResponse>> ListGatewayModelsAsync(Guid id, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Models a provider type offers with credentials that are not saved (the gateway form). With
+    /// <see cref="PreviewModelsRequest.GatewayId"/> that gateway's stored credentials are the base and
+    /// the non-blank request credentials override them per key. <c>anthropic-subscription</c> always
+    /// answers with the built-in catalog. Throws <c>NoGatewayProviderFoundException</c> for an unknown
+    /// provider type, <c>GatewayNotFoundException</c> for an unknown gateway,
+    /// <c>InvalidGatewayConfigurationException</c> when the gateway has another provider type or a
+    /// required credential is missing, and <c>GatewayProviderException</c> when the provider fails.
+    /// </summary>
+    Task<IReadOnlyList<ModelInfoResponse>> PreviewModelsAsync(
+        string providerType,
+        PreviewModelsRequest request,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Creates an <c>anthropic-api-key</c> copy of an <c>api-key</c> gateway (same model, effort,
     /// ultra mode, <c>baseUrl</c> and <c>apiKey</c>, copied server-side), named
     /// "{name} (Claude Code)" and placed last in priority, so the /v1/messages relay can use a

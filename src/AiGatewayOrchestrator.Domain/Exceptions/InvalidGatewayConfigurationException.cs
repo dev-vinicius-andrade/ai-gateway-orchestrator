@@ -10,4 +10,20 @@ public sealed class InvalidGatewayConfigurationException(string reason) : Domain
 
     public static InvalidGatewayConfigurationException NotCopyableAsAnthropicApiKey() =>
         new("Only api-key gateways can be copied as anthropic-api-key gateways.");
+
+    public static InvalidGatewayConfigurationException MissingRequiredCredential(string key, string providerType) =>
+        new($"Missing required credential '{key}' for provider type '{providerType}'.");
+
+    /// <summary>Model listing needs these keys filled in; <paramref name="keys"/> holds names only, never values.</summary>
+    public static InvalidGatewayConfigurationException MissingCredentialsForModelListing(IReadOnlyList<string> keys) =>
+        new($"Fill in {JoinKeys(keys)} to list models.");
+
+    public static InvalidGatewayConfigurationException ProviderTypeMismatch(Guid gatewayId, string gatewayProviderType, string requestedProviderType) =>
+        new($"Gateway '{gatewayId}' is a '{gatewayProviderType}' gateway, not '{requestedProviderType}'.");
+
+    // "a", "a and b", "a, b and c".
+    private static string JoinKeys(IReadOnlyList<string> keys) =>
+        keys.Count <= 1
+            ? string.Join("", keys)
+            : $"{string.Join(", ", keys.Take(keys.Count - 1))} and {keys[^1]}";
 }

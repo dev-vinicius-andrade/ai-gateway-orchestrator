@@ -24,7 +24,12 @@ export interface GatewayFormValues {
   ultraMode: boolean;
   /** The per-gateway switch; new gateways start on. */
   enabled: boolean;
+  /** Free key/value rows ("Add credential"). */
   credentials: Credentials;
+  /** Values typed in the schema rows, by key; kept across type switches. */
+  schemaCredentials: Credentials;
+  /** Edit form: stored keys marked for removal on save. */
+  removeCredentialKeys: string[];
 }
 
 export function isProviderType(value: string): value is ProviderType {
@@ -46,7 +51,14 @@ export function makeInitialValues(priority = 1): GatewayFormValues {
     ultraMode: false,
     enabled: true,
     credentials: {},
+    schemaCredentials: {},
+    removeCredentialKeys: [],
   };
+}
+
+/** Stored credential values the edit form shows: only baseUrl, never a secret. */
+export function prefilledCredentials(config: { baseUrl?: string | null }): Credentials {
+  return config.baseUrl ? { baseUrl: config.baseUrl } : {};
 }
 
 export function valuesFromConfig(config: {
@@ -57,6 +69,7 @@ export function valuesFromConfig(config: {
   effortLevel: EffortLevel;
   ultraMode: boolean;
   enabled: boolean;
+  baseUrl?: string | null;
 }): GatewayFormValues {
   return {
     name: config.name,
@@ -66,8 +79,10 @@ export function valuesFromConfig(config: {
     effortLevel: config.effortLevel,
     ultraMode: config.ultraMode,
     enabled: config.enabled,
-    // Credentials are write-only: never prefill from the server.
+    // Secrets are write-only: only the stored baseUrl (an address) is shown.
     credentials: {},
+    schemaCredentials: prefilledCredentials(config),
+    removeCredentialKeys: [],
   };
 }
 

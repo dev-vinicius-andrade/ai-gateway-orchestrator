@@ -3,16 +3,16 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import type { GatewayConfiguration, ModelInfo } from "../api/types";
+import type { ModelInfo } from "../api/types";
 import { GatewayListPage } from "../pages/GatewayListPage";
-import { installFetchStub, renderApp } from "./appHarness";
+import { installFetchStub, renderApp, type GatewayFixture } from "./appHarness";
 
 const models: ModelInfo[] = [
   { id: "model-a", name: "Model A", supportsUltraMode: true },
   { id: "model-b", name: "Model B", supportsUltraMode: false },
 ];
 
-function config(overrides: Partial<GatewayConfiguration> = {}): GatewayConfiguration {
+function config(overrides: Partial<GatewayFixture> = {}): GatewayFixture {
   return {
     id: "gw-1",
     name: "Primary",
@@ -29,7 +29,7 @@ function config(overrides: Partial<GatewayConfiguration> = {}): GatewayConfigura
   };
 }
 
-function threeGateways(): GatewayConfiguration[] {
+function threeGateways(): GatewayFixture[] {
   return [
     config(),
     config({ id: "gw-2", name: "Backup", priority: 2 }),
@@ -41,6 +41,7 @@ async function fillCreateForm(user: ReturnType<typeof userEvent.setup>, name: st
   await screen.findByRole("option", { name: "Model A" });
   await user.type(screen.getByLabelText("Name"), name);
   await user.selectOptions(screen.getByRole("combobox", { name: "Model" }), "model-a");
+  await user.type(screen.getByLabelText("oauthAccessToken"), "sk-ant-oat01-token");
 }
 
 function row(name: string): HTMLElement {
@@ -74,7 +75,7 @@ describe("double submit guard (same tick)", () => {
     const create = screen.getByRole("button", { name: "Create gateway" });
     clickTwiceInOneTask(create);
 
-    await waitFor(() => expect(api.requests("POST")).toHaveLength(1));
+    await waitFor(() => expect(api.requests("POST", "/api/gateway-configurations")).toHaveLength(1));
     expect(api.requests("POST", "/api/gateway-configurations")).toHaveLength(1);
   });
 
@@ -286,50 +287,59 @@ describe("gateway form: field errors", () => {
   });
 });
 
-describe("gateway form: provider-specific hints", () => {
-  it("shows the anthropic-subscription credential key", async () => {
+describe("gateway form: provider-specific credential rows", () => {
+  it("shows the anthropic-subscription credential field from the server schema", async () => {
     installFetchStub({ models });
     renderApp("/gateways/new");
     await screen.findByRole("option", { name: "Model A" });
 
-    expect(screen.getByText("Expected keys: oauthAccessToken.")).toBeInTheDocument();
-    expect(screen.getByLabelText("Key")).toHaveAttribute("placeholder", "e.g. oauthAccessToken");
+    const token = screen.getByLabelText("oauthAccessToken");
+    expect(token).toHaveAttribute("type", "password");
+    expect(token).toHaveAttribute("placeholder", "e.g. sk-ant-oat01-...");
+    expect(token).toHaveAccessibleDescription("Token printed by `claude setup-token`.");
+    expect(screen.queryByLabelText("Key")).not.toBeInTheDocument();
   });
 
-  it("shows the anthropic-api-key credential key", async () => {
+  it("shows the anthropic-api-key credential fields", async () => {
     installFetchStub({ models: [] });
     const user = userEvent.setup();
     renderApp("/gateways/new");
     await screen.findByRole("textbox", { name: "Model" });
 
     await user.selectOptions(screen.getByLabelText("Provider type"), "anthropic-api-key");
-    expect(await screen.findByText("Expected keys: apiKey, baseUrl.")).toBeInTheDocument();
-    expect(screen.getByLabelText("Key")).toHaveAttribute("placeholder", "e.g. apiKey");
+    expect(screen.getByLabelText("apiKey")).toHaveAttribute("type", "password");
+    expect(screen.getByLabelText("baseUrl")).toHaveAttribute("type", "url");
+    expect(screen.getByLabelText("baseUrl").closest(".credential-field")).toHaveTextContent("optional");
   });
 
-  it("shows api-key credential keys, warns on an unexpected key without blocking submit", async () => {
+  it("shows api-key credential fields, warns on an extra key without blocking submit", async () => {
     const api = installFetchStub({ models: [] });
     const user = userEvent.setup();
     renderApp("/gateways/new");
     await screen.findByRole("textbox", { name: "Model" });
 
     await user.selectOptions(screen.getByLabelText("Provider type"), "api-key");
-    expect(await screen.findByText("Expected keys: baseUrl, apiKey.")).toBeInTheDocument();
-    expect(screen.getByLabelText("Key")).toHaveAttribute("placeholder", "e.g. baseUrl");
-    expect(
-      screen.getByText("No model list available — enter the model ID manually (e.g. gpt-4o-mini)."),
-    ).toBeInTheDocument();
+    expect(screen.getByText("Fill in baseUrl and apiKey to load the model list.")).toBeInTheDocument();
     expect(screen.getByRole("textbox", { name: "Model" })).toHaveAttribute("placeholder", "e.g. gpt-4o-mini");
 
     await user.type(screen.getByLabelText("Name"), "OpenAI");
     await user.type(screen.getByRole("textbox", { name: "Model" }), "gpt-4o-mini");
+    await user.type(screen.getByLabelText("baseUrl"), "https://api.openai.com");
+    await user.type(screen.getByLabelText("apiKey"), "sk-secret");
+    await user.click(screen.getByRole("button", { name: "Add credential" }));
     await user.type(screen.getByLabelText("Key"), "token");
     await user.type(screen.getByLabelText("Value"), "secret");
     expect(screen.getByText("api-key does not use token. It will still be saved.")).toBeInTheDocument();
+    // The preview answered with an empty list: manual entry stays.
+    expect(
+      await screen.findByText("No model list available — enter the model ID manually (e.g. gpt-4o-mini)."),
+    ).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "Create gateway" }));
-    await waitFor(() => expect(api.requests("POST")).toHaveLength(1));
-    expect(api.requests("POST")[0].body).toMatchObject({ credentials: { token: "secret" } });
+    await waitFor(() => expect(api.requests("POST", "/api/gateway-configurations")).toHaveLength(1));
+    expect(api.requests("POST", "/api/gateway-configurations")[0].body).toMatchObject({
+      credentials: { baseUrl: "https://api.openai.com", apiKey: "sk-secret", token: "secret" },
+    });
   });
 });
 
@@ -340,15 +350,19 @@ describe("gateway form: credential rows focus and names", () => {
     renderApp("/gateways/new");
     await screen.findByRole("option", { name: "Model A" });
 
-    await user.type(screen.getByLabelText("Key"), "oauthAccessToken");
+    expect(screen.queryByLabelText("Key")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Add credential" }));
+    expect(screen.getByLabelText("Key")).toHaveFocus();
+    await user.type(screen.getByLabelText("Key"), "orgId");
     await user.click(screen.getByRole("button", { name: "Add credential" }));
     const keys = screen.getAllByLabelText("Key");
     expect(keys[1]).toHaveFocus();
 
-    await user.click(screen.getByRole("button", { name: "Remove credential oauthAccessToken" }));
+    await user.click(screen.getByRole("button", { name: "Remove credential orgId" }));
     expect(screen.getAllByLabelText("Key")[0]).toHaveFocus();
 
     await user.click(screen.getByRole("button", { name: "Remove credential row 1" }));
+    expect(screen.queryByLabelText("Key")).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Add credential" })).toHaveFocus();
   });
 });

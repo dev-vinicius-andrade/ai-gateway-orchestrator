@@ -38,6 +38,8 @@ internal abstract class AnthropicGatewayProvider(HttpClient http, IOptions<Anthr
 
     public abstract string ProviderType { get; }
 
+    public abstract IReadOnlyList<CredentialField> CredentialFields { get; }
+
     public bool CanHandle(string providerType) =>
         string.Equals(providerType, ProviderType, StringComparison.OrdinalIgnoreCase);
 

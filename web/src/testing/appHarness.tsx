@@ -4,6 +4,8 @@ import { vi } from "vitest";
 
 import { appRoutes } from "../App";
 import type {
+  CredentialField,
+  Credentials,
   GatewayConfiguration,
   ModelInfo,
   PromptResponse,
@@ -72,6 +74,18 @@ export interface StubOptions {
   providerTypes?: unknown;
   /** Error status of GET /api/provider-types (ProblemDetails). */
   providerTypesStatus?: number;
+  /**
+   * Answers POST /api/models/{providerType}/preview. A list is the 200 body;
+   * a function decides per call (it may return a pending promise). Default:
+   * `models`, after the contract's checks (subscription needs nothing, other
+   * types need every required schema credential, typed or stored).
+   */
+  previewModels?:
+    | ModelInfo[]
+    | ((request: PreviewCall) => Response | Promise<Response>);
+  /** Error status of the preview, answered with a ProblemDetails carrying previewDetail. */
+  previewStatus?: number;
+  previewDetail?: string;
   /** Error status of PATCH .../enabled, answered with enabledProblem. */
   enabledStatus?: number;
   enabledProblem?: unknown;
@@ -79,15 +93,79 @@ export interface StubOptions {
   rejectEnabled?: boolean;
 }
 
-/** Fixture gateways may predate the enable flags: they default to on. */
-type GatewayFixture = Omit<GatewayConfiguration, "enabled" | "providerTypeEnabled"> &
-  Partial<Pick<GatewayConfiguration, "enabled" | "providerTypeEnabled">>;
+export interface PreviewCall {
+  providerType: string;
+  credentials: Credentials;
+  gatewayId: string | null;
+}
+
+/**
+ * Fixture gateways may predate the enable flags (they default to on) and the
+ * credential summary (no stored keys).
+ */
+export type GatewayFixture = Omit<
+  GatewayConfiguration,
+  "enabled" | "providerTypeEnabled" | "credentialKeys" | "baseUrl"
+> &
+  Partial<Pick<GatewayConfiguration, "enabled" | "providerTypeEnabled" | "credentialKeys" | "baseUrl">>;
 
 function withEnableFlags(config: GatewayFixture): GatewayConfiguration {
-  return { ...config, enabled: config.enabled ?? true, providerTypeEnabled: config.providerTypeEnabled ?? true };
+  return {
+    ...config,
+    enabled: config.enabled ?? true,
+    providerTypeEnabled: config.providerTypeEnabled ?? true,
+    // A saved gateway holds its type's required credentials unless the test says otherwise.
+    credentialKeys: config.credentialKeys ?? requiredKeys(config.providerType),
+    baseUrl: config.baseUrl ?? null,
+  };
+}
+
+/** The contract's credential schema per provider type. */
+export const CREDENTIAL_SCHEMA: Record<string, CredentialField[]> = {
+  "anthropic-subscription": [
+    { key: "oauthAccessToken", required: true, secret: true, example: "sk-ant-oat01-...", description: "Token printed by `claude setup-token`." },
+  ],
+  "anthropic-api-key": [
+    { key: "apiKey", required: true, secret: true, example: "sk-ant-api03-...", description: "Anthropic API key, or the key of an Anthropic-compatible service." },
+    { key: "baseUrl", required: false, secret: false, example: "https://api.anthropic.com", description: "Only for an Anthropic-compatible service; leave empty for Anthropic." },
+  ],
+  "api-key": [
+    { key: "baseUrl", required: true, secret: false, example: "https://api.openai.com", description: "Base URL of the OpenAI-compatible service, without /v1." },
+    { key: "apiKey", required: true, secret: true, example: "sk-...", description: "API key of that service." },
+  ],
+};
+
+function requiredKeys(providerType: string): string[] {
+  return (CREDENTIAL_SCHEMA[providerType] ?? []).filter((field) => field.required).map((field) => field.key);
 }
 
 const KNOWN_PROVIDER_TYPES = ["anthropic-subscription", "anthropic-api-key", "api-key"] as const;
+
+/** Stored keys in schema order, then alphabetical (the contract's order). */
+function orderedKeys(providerType: string, keys: Iterable<string>): string[] {
+  const schemaOrder = (CREDENTIAL_SCHEMA[providerType] ?? []).map((field) => field.key);
+  const rank = (key: string) => {
+    const index = schemaOrder.indexOf(key);
+    return index === -1 ? schemaOrder.length : index;
+  };
+  return [...new Set(keys)].sort((a, b) => rank(a) - rank(b) || a.localeCompare(b));
+}
+
+/** Applies a create/update credential change to the stored summary. */
+function applyCredentials(
+  current: Pick<GatewayConfiguration, "providerType" | "credentialKeys" | "baseUrl">,
+  credentials: Credentials | undefined,
+  removeKeys: readonly string[] | undefined,
+): Pick<GatewayConfiguration, "credentialKeys" | "baseUrl"> {
+  const keys = new Set(current.credentialKeys.filter((key) => !(removeKeys ?? []).includes(key)));
+  let baseUrl = (removeKeys ?? []).includes("baseUrl") ? null : current.baseUrl;
+  for (const [key, value] of Object.entries(credentials ?? {})) {
+    if (value.trim() === "") continue;
+    keys.add(key);
+    if (key === "baseUrl") baseUrl = value;
+  }
+  return { credentialKeys: orderedKeys(current.providerType, keys), baseUrl };
+}
 
 function disabledProviderTypes(providerTypes: unknown): Set<string> {
   if (!Array.isArray(providerTypes)) return new Set();
@@ -151,13 +229,16 @@ export function installFetchStub(options: StubOptions = {}) {
         if (options.postStatus !== undefined && options.postStatus >= 400) {
           return jsonResponse(options.postStatus, options.postProblem ?? {});
         }
-        const created = body as Omit<GatewayFixture, "id" | "createdAt" | "updatedAt">;
+        const { credentials, ...created } = body as Omit<GatewayFixture, "id" | "createdAt" | "updatedAt"> & {
+          credentials?: Credentials;
+        };
         const config = withEnableFlags({
           id: `gw-${nextId++}`,
           createdAt: NOW,
           updatedAt: NOW,
           ...created,
           providerTypeEnabled: !typesOff.has(created.providerType),
+          ...applyCredentials({ providerType: created.providerType, credentialKeys: [], baseUrl: null }, credentials, undefined),
         });
         store.set(config.id, config);
         return jsonResponse(201, config);
@@ -174,7 +255,11 @@ export function installFetchStub(options: StubOptions = {}) {
       return jsonResponse(
         200,
         options.providerTypes ??
-          KNOWN_PROVIDER_TYPES.map((providerType) => ({ providerType, enabled: true })),
+          KNOWN_PROVIDER_TYPES.map((providerType) => ({
+            providerType,
+            enabled: true,
+            credentials: CREDENTIAL_SCHEMA[providerType],
+          })),
       );
     }
 
@@ -284,9 +369,15 @@ export function installFetchStub(options: StubOptions = {}) {
             detail: `Gateway ${id} not found`,
           });
         }
+        const { credentials, removeCredentialKeys, ...changes } = body as Partial<GatewayConfiguration> & {
+          credentials?: Credentials;
+          removeCredentialKeys?: string[];
+        };
+        const current = store.get(id)!;
         const merged = {
-          ...store.get(id)!,
-          ...(body as Partial<GatewayConfiguration>),
+          ...current,
+          ...changes,
+          ...applyCredentials(current, credentials, removeCredentialKeys),
           updatedAt: NOW,
         };
         store.set(id, merged);
@@ -310,6 +401,17 @@ export function installFetchStub(options: StubOptions = {}) {
       return jsonResponse(200, options.routingHistory ?? []);
     }
 
+    const previewMatch = url.match(/^\/api\/models\/([^/]+)\/preview$/);
+    if (previewMatch && method === "POST") {
+      const request = body as { credentials?: Credentials; gatewayId?: string | null } | undefined;
+      const call: PreviewCall = {
+        providerType: decodeURIComponent(previewMatch[1]),
+        credentials: request?.credentials ?? {},
+        gatewayId: request?.gatewayId ?? null,
+      };
+      return answerPreview(call);
+    }
+
     if (url.startsWith("/api/models/")) {
       if (options.modelsStatus !== undefined) {
         return jsonResponse(options.modelsStatus, {
@@ -323,6 +425,36 @@ export function installFetchStub(options: StubOptions = {}) {
 
     return jsonResponse(404, { title: "Not Found" });
   });
+
+  function answerPreview(call: PreviewCall): Response | Promise<Response> {
+    const answer = options.previewModels;
+    if (typeof answer === "function") return answer(call);
+    if (options.previewStatus !== undefined) {
+      return jsonResponse(options.previewStatus, {
+        status: options.previewStatus,
+        title: "Bad Gateway",
+        detail: options.previewDetail ?? "HTTP 401: credentials rejected",
+      });
+    }
+    const stored = call.gatewayId === null ? undefined : store.get(call.gatewayId);
+    if (call.gatewayId !== null && stored === undefined) {
+      return jsonResponse(404, { status: 404, title: "Not Found", detail: `Gateway ${call.gatewayId} not found` });
+    }
+    const list = answer ?? options.models ?? [];
+    if (call.providerType === "anthropic-subscription") return jsonResponse(200, list);
+    const missing = (CREDENTIAL_SCHEMA[call.providerType] ?? [])
+      .filter((field) => field.required)
+      .map((field) => field.key)
+      .filter((key) => !(call.credentials[key]?.trim()) && !(stored?.credentialKeys ?? []).includes(key));
+    if (missing.length > 0) {
+      return jsonResponse(400, {
+        status: 400,
+        title: "Bad Request",
+        detail: `Fill in ${missing.join(" and ")} to list models.`,
+      });
+    }
+    return jsonResponse(200, list);
+  }
 
   vi.stubGlobal("fetch", fetchStub);
 

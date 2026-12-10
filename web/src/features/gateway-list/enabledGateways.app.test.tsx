@@ -5,8 +5,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { GatewayConfiguration } from "../../api/types";
 import { installFetchStub, renderApp } from "../../testing/appHarness";
 
-type Fixture = Omit<GatewayConfiguration, "enabled" | "providerTypeEnabled"> &
-  Partial<Pick<GatewayConfiguration, "enabled" | "providerTypeEnabled">>;
+type Fixture = Omit<GatewayConfiguration, "enabled" | "providerTypeEnabled" | "credentialKeys" | "baseUrl"> &
+  Partial<Pick<GatewayConfiguration, "enabled" | "providerTypeEnabled" | "credentialKeys" | "baseUrl">>;
 
 /** Legacy-shaped fixture: no enable flags unless the test sets them. */
 function gateway(id: string, name: string, priority: number, extra: Partial<Fixture> = {}): Fixture {
@@ -175,6 +175,7 @@ describe("new gateway form: server provider type flags", () => {
 
     await user.type(screen.getByLabelText("Name"), "Sub");
     await user.type(await screen.findByLabelText("Model"), "claude-fable-5-2");
+    await user.type(screen.getByLabelText("oauthAccessToken"), "sk-ant-oat01-token");
     await user.click(screen.getByRole("button", { name: "Create gateway" }));
 
     await screen.findByText("Sub saved.");

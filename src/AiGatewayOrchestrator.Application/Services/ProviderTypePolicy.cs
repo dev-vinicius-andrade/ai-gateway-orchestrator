@@ -2,6 +2,7 @@ using AiGatewayOrchestrator.Application.Configuration;
 using AiGatewayOrchestrator.Application.Interfaces;
 using AiGatewayOrchestrator.Application.Models;
 using AiGatewayOrchestrator.Domain.Interfaces;
+using AiGatewayOrchestrator.Domain.ValueObjects;
 using Microsoft.Extensions.Options;
 
 namespace AiGatewayOrchestrator.Application.Services;
@@ -23,8 +24,17 @@ public sealed class ProviderTypePolicy(IOptions<GatewaysOptions> options, IEnume
 
     public IReadOnlyList<ProviderTypeSetting> All =>
         RegisteredTypes(providers)
-            .Select(providerType => new ProviderTypeSetting(providerType, IsEnabled(providerType)))
+            .Select(providerType => new ProviderTypeSetting(providerType, IsEnabled(providerType))
+            {
+                Credentials = CredentialSchemaOf(providers, providerType),
+            })
             .ToList();
+
+    /// <summary>The credential fields the provider handling <paramref name="providerType"/> declares; empty when none handles it.</summary>
+    public static CredentialSchema CredentialSchemaOf(IEnumerable<IGatewayProvider> providers, string providerType) =>
+        providers.FirstOrDefault(provider => provider.CanHandle(providerType)) is { } provider
+            ? CredentialSchema.From(provider.CredentialFields)
+            : CredentialSchema.Empty;
 
     /// <summary>Distinct, non-blank provider types of the registered providers, in the stable listing order.</summary>
     public static IReadOnlyList<string> RegisteredTypes(IEnumerable<IGatewayProvider> providers) =>

@@ -19,6 +19,8 @@ const gateway: GatewayConfiguration = {
   ultraMode: false,
   enabled: true,
   providerTypeEnabled: true,
+  credentialKeys: [],
+  baseUrl: null,
   createdAt: "2026-01-01T00:00:00Z",
   updatedAt: "2026-01-02T00:00:00Z",
 };
@@ -149,6 +151,88 @@ describe("HttpApiClient", () => {
     const error = await client.getGatewayRoutingStatus("gw-1").catch((e: unknown) => e);
     expect(error).toBeInstanceOf(ApiError);
     expect((error as ApiError).problem.title).toBe("Malformed response");
+  });
+
+  it("previews models with typed credentials and no gateway id", async () => {
+    const models: ModelInfo[] = [{ id: "m1", name: "Model 1", supportsUltraMode: true }];
+    const fetchMock = vi.fn().mockResolvedValue(jsonResponse(models));
+    vi.stubGlobal("fetch", fetchMock);
+    const controller = new AbortController();
+
+    await expect(
+      client.previewModels("api-key", { baseUrl: "https://x.test", apiKey: "k" }, undefined, controller.signal),
+    ).resolves.toEqual(models);
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toBe("/api/models/api-key/preview");
+    expect(init.method).toBe("POST");
+    expect(init.signal).toBe(controller.signal);
+    expect(JSON.parse(init.body)).toEqual({
+      credentials: { baseUrl: "https://x.test", apiKey: "k" },
+      gatewayId: null,
+    });
+  });
+
+  it("previews models on top of a gateway's stored credentials", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(jsonResponse([]));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await client.previewModels("anthropic api", { apiKey: "new" }, "gw 1");
+    expect(fetchMock.mock.calls[0][0]).toBe("/api/models/anthropic%20api/preview");
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ credentials: { apiKey: "new" }, gatewayId: "gw 1" });
+  });
+
+  it("surfaces a 502 preview failure as ApiError with the ProblemDetails detail", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(
+        problemResponse({ status: 502, title: "Bad Gateway", detail: "HTTP 401: credentials rejected" }, 502),
+      ),
+    );
+
+    const error = await client.previewModels("api-key", {}).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(ApiError);
+    expect((error as ApiError).problem.detail).toBe("HTTP 401: credentials rejected");
+  });
+
+  it("rejects a malformed preview payload", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(jsonResponse([{ id: "m1" }])));
+
+    await expect(client.previewModels("api-key", {})).rejects.toThrow(/unexpected payload/);
+  });
+
+  it("normalizes a gateway without the credential summary (older backend)", async () => {
+    const { credentialKeys: _keys, baseUrl: _baseUrl, ...legacy } = gateway;
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(jsonResponse(legacy)));
+
+    await expect(client.getGatewayConfiguration("gw-1")).resolves.toEqual({
+      ...gateway,
+      credentialKeys: [],
+      baseUrl: null,
+    });
+  });
+
+  it("keeps the stored credential keys and baseUrl of a gateway", async () => {
+    const stored = { ...gateway, credentialKeys: ["apiKey", "baseUrl"], baseUrl: "https://x.test" };
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(jsonResponse(stored)));
+
+    await expect(client.getGatewayConfiguration("gw-1")).resolves.toEqual(stored);
+  });
+
+  it("rejects a gateway whose credentialKeys is not a list of strings", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(jsonResponse({ ...gateway, credentialKeys: "apiKey" })));
+
+    await expect(client.getGatewayConfiguration("gw-1")).rejects.toThrow(/unexpected payload/);
+  });
+
+  it("sends removeCredentialKeys in the update body", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(jsonResponse(gateway));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await client.updateGatewayConfiguration("gw-1", { credentials: { apiKey: "k" }, removeCredentialKeys: ["baseUrl"] });
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({
+      credentials: { apiKey: "k" },
+      removeCredentialKeys: ["baseUrl"],
+    });
   });
 
   it("lists models with a gateway's own credentials", async () => {
@@ -547,7 +631,7 @@ describe("HttpApiClient: gateway enable switch", () => {
     await expect(client.setGatewayEnabled("gw-1", true)).rejects.toThrow(/unexpected payload/);
   });
 
-  it("fetches provider types with their server flags", async () => {
+  it("fetches provider types with their server flags; a missing schema (older backend) is null", async () => {
     const types = [
       { providerType: "anthropic-subscription", enabled: false },
       { providerType: "anthropic-api-key", enabled: true },
@@ -556,8 +640,33 @@ describe("HttpApiClient: gateway enable switch", () => {
     const fetchMock = vi.fn().mockResolvedValue(jsonResponse(types));
     vi.stubGlobal("fetch", fetchMock);
 
-    await expect(client.fetchProviderTypes()).resolves.toEqual(types);
+    await expect(client.fetchProviderTypes()).resolves.toEqual(
+      types.map((type) => ({ ...type, credentials: null })),
+    );
     expect(fetchMock).toHaveBeenCalledWith("/api/provider-types", expect.anything());
+  });
+
+  it("fetches provider types with their credential schema", async () => {
+    const types = [
+      {
+        providerType: "api-key",
+        enabled: true,
+        credentials: [
+          { key: "baseUrl", required: true, secret: false, example: "https://api.openai.com", description: "Base URL." },
+          { key: "apiKey", required: true, secret: true, example: "sk-...", description: "API key." },
+        ],
+      },
+    ];
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(jsonResponse(types)));
+
+    await expect(client.fetchProviderTypes()).resolves.toEqual(types);
+  });
+
+  it("rejects a provider type whose credential field is malformed", async () => {
+    const types = [{ providerType: "api-key", enabled: true, credentials: [{ key: "apiKey", required: "yes" }] }];
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(jsonResponse(types)));
+
+    await expect(client.fetchProviderTypes()).rejects.toThrow(/unexpected payload/);
   });
 
   it("rejects a malformed provider types payload", async () => {

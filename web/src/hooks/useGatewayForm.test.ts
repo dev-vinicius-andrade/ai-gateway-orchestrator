@@ -14,6 +14,8 @@ const config: GatewayConfiguration = {
   ultraMode: true,
   enabled: true,
   providerTypeEnabled: true,
+  credentialKeys: [],
+  baseUrl: null,
   createdAt: "2026-01-01T00:00:00Z",
   updatedAt: "2026-01-01T00:00:00Z",
 };
@@ -154,5 +156,54 @@ describe("useGatewayForm", () => {
       result.current.setField("name", "now valid");
     });
     expect(result.current.errors.name).toBeUndefined();
+  });
+
+  it("createRequest sends the schema values of the current type only, non-blank", () => {
+    const { result } = renderHook(() => useGatewayForm());
+
+    act(() => {
+      result.current.setField("schemaCredentials", { apiKey: "k", baseUrl: "  ", oauthAccessToken: "old-type" });
+      result.current.setField("credentials", { orgId: "o" });
+    });
+
+    expect(result.current.createRequest(["baseUrl", "apiKey"]).credentials).toEqual({ apiKey: "k", orgId: "o" });
+  });
+
+  it("updateRequest sends typed values, skips the unchanged prefilled baseUrl, and lists removals", () => {
+    const stored = { ...config, providerType: "anthropic-api-key", credentialKeys: ["apiKey", "baseUrl", "orgId"], baseUrl: "https://x.test" };
+    const { result } = renderHook(() =>
+      useGatewayForm(
+        {
+          name: stored.name,
+          providerType: stored.providerType,
+          priority: String(stored.priority),
+          modelId: stored.modelId,
+          effortLevel: stored.effortLevel,
+          ultraMode: stored.ultraMode,
+          enabled: stored.enabled,
+          credentials: {},
+          schemaCredentials: { baseUrl: "https://x.test" },
+          removeCredentialKeys: [],
+        },
+        { providerLocked: true },
+      ),
+    );
+    const keys = ["apiKey", "baseUrl"];
+    expect(result.current.updateRequest(stored, keys)).toEqual({});
+
+    act(() => {
+      result.current.setField("schemaCredentials", { baseUrl: "https://x.test", apiKey: "new" });
+      result.current.setField("removeCredentialKeys", ["orgId"]);
+    });
+    expect(result.current.updateRequest(stored, keys)).toEqual({
+      credentials: { apiKey: "new" },
+      removeCredentialKeys: ["orgId"],
+    });
+
+    act(() => {
+      result.current.setField("removeCredentialKeys", ["baseUrl"]);
+      result.current.setField("schemaCredentials", { baseUrl: "https://typed-then-removed.test", apiKey: "" });
+    });
+    expect(result.current.updateRequest(stored, keys)).toEqual({ removeCredentialKeys: ["baseUrl"] });
   });
 });

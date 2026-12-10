@@ -1,5 +1,8 @@
 import type {
   CreateGatewayConfigurationRequest,
+  CredentialField,
+  Credentials,
+  ModelPreviewRequest,
   GatewayCompatibilityResult,
   GatewayConfiguration,
   GatewayRoutingStatus,
@@ -54,32 +57,90 @@ function isBooleanOrMissing(value: unknown): boolean {
   return value === undefined || typeof value === "boolean";
 }
 
-/** Gateway with the enable flags checked; older backends omit them. */
+function isStringArray(value: unknown): boolean {
+  return Array.isArray(value) && value.every((item) => typeof item === "string");
+}
+
+/**
+ * Gateway with the enable flags and credential summary checked; older
+ * backends omit them.
+ */
 function isGatewayWithFlagsLike(value: unknown): boolean {
   if (!isGatewayLike(value)) return false;
   const candidate = value as Record<string, unknown>;
-  return isBooleanOrMissing(candidate.enabled) && isBooleanOrMissing(candidate.providerTypeEnabled);
+  return (
+    isBooleanOrMissing(candidate.enabled) &&
+    isBooleanOrMissing(candidate.providerTypeEnabled) &&
+    (candidate.credentialKeys === undefined || isStringArray(candidate.credentialKeys)) &&
+    (candidate.baseUrl === undefined || isStringOrNull(candidate.baseUrl))
+  );
 }
 
-type GatewayPayload = Omit<GatewayConfiguration, "enabled" | "providerTypeEnabled"> & {
+type GatewayPayload = Omit<
+  GatewayConfiguration,
+  "enabled" | "providerTypeEnabled" | "credentialKeys" | "baseUrl"
+> & {
   enabled?: boolean;
   providerTypeEnabled?: boolean;
+  credentialKeys?: string[];
+  baseUrl?: string | null;
 };
 
-/** Older backends omit the enable flags: everything they knew was active. */
+/**
+ * Older backends omit the enable flags (everything they knew was active) and
+ * the credential summary (nothing known about stored keys).
+ */
 function normalizeGateway(value: unknown): GatewayConfiguration {
   const payload = value as GatewayPayload;
   return {
     ...payload,
     enabled: payload.enabled ?? true,
     providerTypeEnabled: payload.providerTypeEnabled ?? true,
+    credentialKeys: payload.credentialKeys ?? [],
+    baseUrl: payload.baseUrl ?? null,
   };
+}
+
+function isCredentialFieldLike(value: unknown): boolean {
+  if (value === null || typeof value !== "object") return false;
+  const candidate = value as Record<string, unknown>;
+  return (
+    typeof candidate.key === "string" &&
+    typeof candidate.required === "boolean" &&
+    typeof candidate.secret === "boolean" &&
+    typeof candidate.example === "string" &&
+    typeof candidate.description === "string"
+  );
 }
 
 function isProviderTypeInfoLike(value: unknown): boolean {
   if (value === null || typeof value !== "object") return false;
   const candidate = value as Record<string, unknown>;
-  return typeof candidate.providerType === "string" && typeof candidate.enabled === "boolean";
+  return (
+    typeof candidate.providerType === "string" &&
+    typeof candidate.enabled === "boolean" &&
+    // Older backends omit the credential schema.
+    (candidate.credentials === undefined ||
+      candidate.credentials === null ||
+      (Array.isArray(candidate.credentials) && candidate.credentials.every(isCredentialFieldLike)))
+  );
+}
+
+function normalizeProviderType(value: unknown): ProviderTypeInfo {
+  const payload = value as Omit<ProviderTypeInfo, "credentials"> & {
+    credentials?: CredentialField[] | null;
+  };
+  return { ...payload, credentials: payload.credentials ?? null };
+}
+
+function isModelInfoLike(value: unknown): boolean {
+  if (value === null || typeof value !== "object") return false;
+  const candidate = value as Record<string, unknown>;
+  return (
+    typeof candidate.id === "string" &&
+    typeof candidate.name === "string" &&
+    typeof candidate.supportsUltraMode === "boolean"
+  );
 }
 
 function isStringOrNull(value: unknown): boolean {
@@ -287,13 +348,16 @@ export class HttpApiClient {
     return normalizeGateway(body);
   }
 
-  /** Every registered provider type with its server-configuration flag. */
+  /**
+   * Every registered provider type with its server-configuration flag and the
+   * credential fields it reads.
+   */
   async fetchProviderTypes(): Promise<ProviderTypeInfo[]> {
     const { status, body } = await requestRaw(`${BASE}/provider-types`);
     if (!Array.isArray(body) || !body.every(isProviderTypeInfoLike)) {
       throw malformedResponse(status, "GET /api/provider-types", "a list of provider types");
     }
-    return body as ProviderTypeInfo[];
+    return body.map(normalizeProviderType);
   }
 
   async deleteGatewayConfiguration(id: string): Promise<void> {
@@ -305,6 +369,30 @@ export class HttpApiClient {
 
   listModels(providerType: string): Promise<ModelInfo[]> {
     return request(`${BASE}/models/${encodeURIComponent(providerType)}`);
+  }
+
+  /**
+   * Lists models with credentials typed in a form; nothing is saved. With
+   * `gatewayId`, that gateway's stored credentials are the base and the
+   * non-blank `credentials` override them per key. 400 (missing credential,
+   * type mismatch), 404 (unknown gateway) and 502 (provider failed) surface
+   * as ApiError.
+   */
+  async previewModels(
+    providerType: string,
+    credentials: Credentials,
+    gatewayId?: string,
+    signal?: AbortSignal,
+  ): Promise<ModelInfo[]> {
+    const body: ModelPreviewRequest = { credentials, gatewayId: gatewayId ?? null };
+    const { status, body: payload } = await requestRaw(
+      `${BASE}/models/${encodeURIComponent(providerType)}/preview`,
+      { ...json("POST", body), signal },
+    );
+    if (!Array.isArray(payload) || !payload.every(isModelInfoLike)) {
+      throw malformedResponse(status, "POST /api/models/{providerType}/preview", "a list of models");
+    }
+    return payload as ModelInfo[];
   }
 
   /**

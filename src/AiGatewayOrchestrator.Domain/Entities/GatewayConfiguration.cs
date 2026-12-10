@@ -143,6 +143,46 @@ public sealed class GatewayConfiguration
         UpdatedAt = DateTimeOffset.UtcNow;
     }
 
+    /// <summary>
+    /// Changes credentials key by key: <paramref name="keysToRemove"/> are deleted first, then
+    /// every entry of <paramref name="valuesToSet"/> with a non-blank value sets or replaces its
+    /// key (blank values keep the stored one). Keys mentioned in neither stay as they are.
+    /// Nothing to remove or set leaves the configuration untouched.
+    /// </summary>
+    public void ReviseCredentials(IEnumerable<string> keysToRemove, IReadOnlyDictionary<string, string> valuesToSet)
+    {
+        ArgumentNullException.ThrowIfNull(keysToRemove);
+        ArgumentNullException.ThrowIfNull(valuesToSet);
+
+        var removals = keysToRemove.ToList();
+        if (removals.Count == 0 && !valuesToSet.Values.Any(HasText))
+            return;
+
+        Credentials = MergeCredentials(Credentials, removals, valuesToSet);
+        UpdatedAt = DateTimeOffset.UtcNow;
+    }
+
+    /// <summary>
+    /// The credential merge rule of <see cref="ReviseCredentials"/> as a pure function: a new map
+    /// without <paramref name="keysToRemove"/>, then with every non-blank entry of
+    /// <paramref name="valuesToSet"/> set. <paramref name="current"/> is never changed.
+    /// </summary>
+    public static IReadOnlyDictionary<string, string> MergeCredentials(
+        IReadOnlyDictionary<string, string> current,
+        IEnumerable<string> keysToRemove,
+        IReadOnlyDictionary<string, string> valuesToSet)
+    {
+        var replacements = valuesToSet.Where(entry => HasText(entry.Value)).ToList();
+        var dropped = keysToRemove.Concat(replacements.Select(entry => entry.Key)).ToHashSet(StringComparer.Ordinal);
+
+        return current
+            .Where(entry => !dropped.Contains(entry.Key))
+            .Concat(replacements)
+            .ToDictionary(entry => entry.Key, entry => entry.Value, StringComparer.Ordinal);
+    }
+
+    private static bool HasText(string? value) => !string.IsNullOrWhiteSpace(value);
+
     private static string RequireText(string? value, string field, int maxLength)
     {
         if (string.IsNullOrWhiteSpace(value))

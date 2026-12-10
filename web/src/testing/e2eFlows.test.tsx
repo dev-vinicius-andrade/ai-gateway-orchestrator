@@ -2,15 +2,15 @@ import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import type { GatewayConfiguration, ModelInfo } from "../api/types";
-import { installFetchStub, renderApp } from "./appHarness";
+import type { ModelInfo } from "../api/types";
+import { installFetchStub, renderApp, type GatewayFixture } from "./appHarness";
 
 const models: ModelInfo[] = [
   { id: "model-a", name: "Model A", supportsUltraMode: true },
   { id: "model-b", name: "Model B", supportsUltraMode: false },
 ];
 
-function config(overrides: Partial<GatewayConfiguration> = {}): GatewayConfiguration {
+function config(overrides: Partial<GatewayFixture> = {}): GatewayFixture {
   return {
     id: "gw-1",
     name: "Primary",
@@ -31,6 +31,7 @@ async function fillGatewayForm(user: ReturnType<typeof userEvent.setup>, name: s
   await screen.findByRole("option", { name: "Model A" });
   await user.type(screen.getByLabelText("Name"), name);
   await user.selectOptions(screen.getByRole("combobox", { name: "Model" }), "model-a");
+  await user.type(screen.getByLabelText("oauthAccessToken"), "sk-ant-oat01-token");
 }
 
 afterEach(() => {
@@ -52,7 +53,7 @@ describe("end-to-end flows (App under MemoryRouter with stubbed fetch)", () => {
     await waitFor(() =>
       expect(api.requests("POST", "/api/gateway-configurations")).toHaveLength(1),
     );
-    const post = api.requests("POST")[0];
+    const post = api.requests("POST", "/api/gateway-configurations")[0];
     expect(post.body).toMatchObject({ name: "E2E gateway", providerType: "anthropic-subscription" });
     await screen.findByText("E2E gateway");
     expect(screen.getByText("1", { selector: ".gateway-list__priority" })).toBeInTheDocument();
@@ -143,19 +144,21 @@ describe("end-to-end flows (App under MemoryRouter with stubbed fetch)", () => {
     expect(api.requests("GET", "/api/gateway-configurations/does-not-exist")).toHaveLength(2);
   });
 
-  it("falls back to manual model entry when the provider models endpoint fails and still saves", async () => {
-    const api = installFetchStub({ modelsStatus: 500 });
+  it("falls back to manual model entry when the model list fails and still saves", async () => {
+    const api = installFetchStub({ previewStatus: 502 });
     const user = userEvent.setup();
     renderApp("/gateways/new");
 
-    const manual = await screen.findByRole("textbox", { name: "Model" });
+    expect(await screen.findByText("Could not load models: HTTP 401: credentials rejected")).toBeInTheDocument();
+    const manual = screen.getByRole("textbox", { name: "Model" });
     await user.type(screen.getByLabelText("Name"), "Offline provider");
     await user.type(manual, "claude-manual");
+    await user.type(screen.getByLabelText("oauthAccessToken"), "sk-ant-oat01-token");
     expect(screen.getByRole("checkbox", { name: "Ultra mode" })).toBeEnabled();
     await user.click(screen.getByRole("button", { name: "Create gateway" }));
 
-    await waitFor(() => expect(api.requests("POST")).toHaveLength(1));
-    expect(api.requests("POST")[0].body).toMatchObject({ modelId: "claude-manual" });
+    await waitFor(() => expect(api.requests("POST", "/api/gateway-configurations")).toHaveLength(1));
+    expect(api.requests("POST", "/api/gateway-configurations")[0].body).toMatchObject({ modelId: "claude-manual" });
   });
 
   it("renders a server 400 errors map on the matching field (PascalCase keys)", async () => {
@@ -222,7 +225,7 @@ describe("end-to-end flows (App under MemoryRouter with stubbed fetch)", () => {
     expect(saving).toBeDisabled();
     await user.click(saving);
 
-    expect(api.requests("POST")).toHaveLength(1);
+    expect(api.requests("POST", "/api/gateway-configurations")).toHaveLength(1);
   });
 
   it("edit page disables Save while a slow PUT is in flight (guarded)", async () => {
@@ -254,19 +257,32 @@ describe("end-to-end flows (App under MemoryRouter with stubbed fetch)", () => {
     expect(screen.getByLabelText("Name")).toHaveValue("Primary");
   });
 
-  it("changing provider type on create fetches the model list ONCE per provider type", async () => {
+  it("changing provider type on create previews the model list once, only with the required credentials", async () => {
     const api = installFetchStub({ models });
     const user = userEvent.setup();
     renderApp("/gateways/new");
 
     await screen.findByRole("option", { name: "Model A" });
-    // Initial provider type fired exactly one GET (single fetch source).
-    expect(api.requests("GET", "/api/models/anthropic-subscription")).toHaveLength(1);
+    // The subscription lists its built-in models right away, without credentials.
+    expect(api.requests("POST", "/api/models/anthropic-subscription/preview")).toHaveLength(1);
+    expect(api.requests("POST", "/api/models/anthropic-subscription/preview")[0].body).toEqual({
+      credentials: {},
+      gatewayId: null,
+    });
 
     await user.selectOptions(screen.getByLabelText("Provider type"), "api-key");
+    expect(screen.getByText("Fill in baseUrl and apiKey to load the model list.")).toBeInTheDocument();
+    await user.type(screen.getByLabelText("baseUrl"), "https://api.example.test");
+    await user.type(screen.getByLabelText("apiKey"), "sk-typed");
 
-    // One GET for the new provider type.
-    expect(api.requests("GET", "/api/models/api-key")).toHaveLength(1);
+    await screen.findByRole("option", { name: "Model A" });
+    expect(api.requests("POST", "/api/models/api-key/preview")).toHaveLength(1);
+    expect(api.requests("POST", "/api/models/api-key/preview")[0].body).toEqual({
+      credentials: { baseUrl: "https://api.example.test", apiKey: "sk-typed" },
+      gatewayId: null,
+    });
+    // The server-wide provider list is never used on create.
+    expect(api.requests("GET", "/api/models/")).toHaveLength(0);
   });
 
   it("user can navigate away via Cancel while a slow PUT is in flight (no lock-up)", async () => {
