@@ -1,3 +1,11 @@
+<div align="center">
+
+<a href="https://buymeacoffee.com/andradev.io"><img src="https://img.shields.io/badge/Buy%20Me%20a%20Coffee-ffdd00?style=for-the-badge&logo=buymeacoffee&logoColor=black" alt="Buy Me a Coffee"></a>
+
+If you support my work and want to keep me motivated to continue developing useful open source tools, consider [buying me a coffee](https://buymeacoffee.com/andradev.io) and also leave a GitHub star. ⭐
+
+</div>
+
 # AI Gateway Orchestrator
 
 A self-hosted gateway that routes prompts to several AI providers in a configured priority order. If the gateway with the highest priority fails, the request goes to the next one, along with a summary of the conversation so far. Provider subscriptions and API keys are stored in one place, and a web manager UI sets the order, model, effort level and ultra mode for each gateway.
