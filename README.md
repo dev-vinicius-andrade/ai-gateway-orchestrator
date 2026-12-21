@@ -65,6 +65,26 @@ The UI is then at http://localhost:13000. nginx reads the container DNS resolver
 
 Named volumes: `pgdata` (database) and `dpkeys` (Data Protection key ring, which is needed to decrypt stored credentials). Do not delete `dpkeys` unless you are prepared to enter every gateway credential again.
 
+## Production and backups
+
+For anything beyond trying it out, use the production override:
+
+```sh
+cp .env.example .env        # set POSTGRES_PASSWORD (before the first start) and the ports
+docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
+```
+
+`docker-compose.prod.yml` runs the API as `Production`, requires `POSTGRES_PASSWORD` from `.env`, publishes PostgreSQL and the API on `127.0.0.1` only (browsers and Claude Code use the web port, where nginx proxies `/api` and `/v1`), and restarts every container after a crash or reboot. Add a TLS reverse proxy in front of the web port before reaching the UI over anything but localhost.
+
+Back up regularly and keep copies off the host:
+
+```sh
+scripts/backup.sh ./backups                  # writes backups/aigw-<UTC timestamp>/
+scripts/restore.sh ./backups/aigw-<timestamp>
+```
+
+A backup holds `database.dump` (pg_dump) and `dpkeys.tar.gz` (the Data Protection key ring). Keep them together: without the key ring the saved provider credentials cannot be decrypted. Both scripts use `docker compose` by default; set `COMPOSE`, e.g. `COMPOSE="podman-compose -p aigw"` or `COMPOSE="docker compose -f docker-compose.yml -f docker-compose.prod.yml"`. `restore.sh` replaces all current data, asks for confirmation (`--yes` skips it), copies the key ring into the api container, stops the api, runs `pg_restore --clean` and starts the api again.
+
 ## Local development
 
 Backend (solution `AiGatewayOrchestrator.slnx`):
@@ -112,6 +132,9 @@ ASP.NET configuration keys map to environment variables with `__` as the section
 | `Auth__ApiKey` | API | `${GATEWAY_API_KEY:-}` | Optional, legacy. A shared key accepted in `X-Api-Key` like a managed key, kept so existing installs keep working. While it is set the API logs a warning at startup and the Keys page shows a banner. Create a managed key, switch your clients to it and remove the variable. |
 | `Auth__SessionDays` | API | `7` | Lifetime of the admin session cookie in days, sliding (each use extends it). At least 1. |
 | `Auth__ResetAdmin` | API | unset | Recovery only. `true` deletes every admin account at startup so first-run setup runs again with a new code (API keys and gateways are kept). Remove it after use, otherwise every restart deletes the admin again. |
+| `ForwardedHeaders__KnownNetworks` | API | `10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,fd00::/8` | Comma-separated CIDR ranges of reverse proxies whose `X-Forwarded-For` / `X-Forwarded-Proto` the API trusts (last hop only), so the login rate limit and logs see each client's address. Unset trusts nothing. An invalid range stops startup. |
+| `POSTGRES_PASSWORD` | compose | `aigateway_dev` | Database password, used by PostgreSQL and the API's connection string. PostgreSQL applies it only when it creates the `pgdata` volume. Required by `docker-compose.prod.yml`. |
+| `POSTGRES_BIND_ADDRESS`, `API_BIND_ADDRESS` | compose | `0.0.0.0` | Host interface the PostgreSQL and API ports listen on. `docker-compose.prod.yml` pins both to `127.0.0.1`. |
 | `DataProtection__KeysPath` | API | `/keys` (volume `dpkeys`) | Directory for the ASP.NET Data Protection key ring used to encrypt stored credentials. Must be persistent. |
 | `ConnectionStrings__GatewayDb` | API | `Host=postgres;Port=5432;Database=aigateway;Username=aigateway;Password=aigateway_dev` | PostgreSQL connection string. |
 | `Summarization__BaseUrl` | API | empty | Optional. Base URL of an OpenAI-compatible endpoint used to summarize context on failover. |
@@ -203,7 +226,7 @@ A request that carries `X-Api-Key` is judged by the key alone (a session cookie 
 | `/api/api-keys*`, `GET /api/auth/me`, `PUT /api/auth/password`, `POST /api/auth/logout` | Admin session only: an API key cannot mint or revoke keys or touch the admin account. |
 | Every other `/api/*` endpoint and `/v1/*` | Admin session or API key. |
 
-`POST /api/auth/login` and `POST /api/setup` are rate limited to 10 requests per minute per client IP address (429 ProblemDetails beyond that). The address is the TCP peer: forwarded headers are not trusted, so behind a reverse proxy all clients share one limit.
+`POST /api/auth/login` and `POST /api/setup` are rate limited to 10 requests per minute per client IP address (429 ProblemDetails beyond that). The address is the TCP peer, or the client address a trusted proxy reports in `X-Forwarded-For` when the peer is inside `ForwardedHeaders__KnownNetworks` (compose trusts private ranges, which covers the bundled nginx). Only the last hop is read, so a client cannot choose its own address. Unset means forwarded headers are ignored and all clients behind a proxy share one limit.
 
 ### Recovery
 

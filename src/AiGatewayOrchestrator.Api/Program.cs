@@ -12,6 +12,7 @@ using Microsoft.Extensions.Options;
 var builder = WebApplication.CreateBuilder(args);
 
 builder.AddGatewayAuthentication();
+builder.AddTrustedForwardedHeaders();
 builder.Services.AddControllers();
 builder.Services.AddOpenApi();
 builder.Services.AddHealthChecks();
@@ -75,6 +76,7 @@ await app.ApplyDatabaseMigrationsIfEnabledAsync();
 await app.PrepareAdminSetupAsync();
 app.WarnWhenLegacyApiKeyConfigured();
 
+app.UseForwardedHeaders();
 app.UseExceptionHandler();
 // Body-less error responses (unmatched route, 405, ...) get a ProblemDetails body; responses
 // that already carry one (e.g. the 401 challenge) are left untouched.

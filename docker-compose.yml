@@ -4,9 +4,9 @@ services:
     environment:
       POSTGRES_DB: aigateway
       POSTGRES_USER: aigateway
-      POSTGRES_PASSWORD: aigateway_dev
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-aigateway_dev}
     ports:
-      - "${POSTGRES_HOST_PORT:-5432}:5432"
+      - "${POSTGRES_BIND_ADDRESS:-0.0.0.0}:${POSTGRES_HOST_PORT:-5432}:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
@@ -20,16 +20,19 @@ services:
       context: .
       dockerfile: src/AiGatewayOrchestrator.Api/Dockerfile
     ports:
-      - "${API_HOST_PORT:-8080}:8080"
+      - "${API_BIND_ADDRESS:-0.0.0.0}:${API_HOST_PORT:-8080}:8080"
     environment:
-      ConnectionStrings__GatewayDb: "Host=postgres;Port=5432;Database=aigateway;Username=aigateway;Password=aigateway_dev"
-      ASPNETCORE_ENVIRONMENT: Development
+      ConnectionStrings__GatewayDb: "Host=postgres;Port=5432;Database=aigateway;Username=aigateway;Password=${POSTGRES_PASSWORD:-aigateway_dev}"
+      ASPNETCORE_ENVIRONMENT: ${ASPNETCORE_ENVIRONMENT:-Development}
       # Optional legacy key, accepted like a managed API key. New installs leave it unset:
       # the first-run setup page creates the admin and the first key.
       Auth__ApiKey: ${GATEWAY_API_KEY:-}
       Auth__SessionDays: ${Auth__SessionDays:-7}
       Auth__ResetAdmin: ${Auth__ResetAdmin:-false}
       DataProtection__KeysPath: /keys
+      # Proxies whose X-Forwarded-For the API trusts (nginx in the web container sits on the
+      # compose network, a private range), so the login rate limit sees each client.
+      ForwardedHeaders__KnownNetworks: ${ForwardedHeaders__KnownNetworks:-10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,fd00::/8}
       Summarization__BaseUrl: ${Summarization__BaseUrl:-}
       Summarization__ApiKey: ${Summarization__ApiKey:-}
       Summarization__Model: ${Summarization__Model:-}

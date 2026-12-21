@@ -75,8 +75,8 @@ internal static class GatewayAuthenticationExtensions
         options.EventsType = typeof(AdminSessionCookieEvents);
     }
 
-    // Partitioned by the connection's remote address: no forwarded-headers middleware is configured,
-    // so X-Forwarded-For is not trusted (behind the bundled nginx every client shares one partition).
+    // Partitioned by the client's address: the connection's, or the one a trusted proxy forwarded
+    // (ForwardedHeaders:KnownNetworks, see TrustedProxyExtensions).
     private static void ConfigureCredentialRateLimit(RateLimiterOptions options)
     {
         options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;

@@ -1,6 +1,6 @@
 # Handoff — AI Gateway Orchestrator
 
-Status as of `99e26a4` (2026-12-20, branch `main`, fast-forwarded from `origin/main`).
+Status as of 2026-12-21 (branch `main`). Production-readiness work added after `0efb6ad`.
 This file is the handoff record. `README.md` is the user-facing setup/API reference;
 `CLAUDE.md` is the repo/agent guide. Do not duplicate their content here — link to it.
 
@@ -14,6 +14,9 @@ strict in `web/`. Deployed via Docker Compose (postgres + api + web/nginx).
 
 ## What was done (recent history, newest first)
 
+- Production readiness — `docker-compose.prod.yml` (Production env, required DB password,
+  PostgreSQL/API on 127.0.0.1, restart policy), `.env.example`, trusted-proxy
+  `X-Forwarded-For` for the login rate limit, `scripts/backup.sh` / `scripts/restore.sh`.
 - `99e26a4`–`5990643` — README-only: Buy Me a Coffee banner / star request.
 - `e357041` — Relay keeps retrying until a gateway answers, marks failing
   gateways down, tracks sessions.
@@ -47,39 +50,47 @@ strict in `web/`. Deployed via Docker Compose (postgres + api + web/nginx).
 
 ## What is missing / not verified
 
-- **Real Anthropic OAuth token test** — pending. Compatibility checks and the
-  Playground send their own requests and get a bare HTTP 429
-  `rate_limit_error` (no `anthropic-ratelimit-unified-*` headers); the relay
-  forwards Claude Code's own requests untouched, so subscription tokens work
-  there. May need an `anthropic-beta` header for direct checks.
-- **Anthropic OAuth token refresh** — open decision, not implemented.
-  `AnthropicAuth` sends `oauthAccessToken` as Bearer; no refresh flow exists.
-- **`.env.example`** — not created.
-- **Batch reorder endpoint** — not done (gateways are reordered one at a time).
-- **Load testing** — not done.
-- **Proxmox deploy** — not done (Podman/Compose path only; see
-  `docker-compose.yml`).
-- **`/impeccable` polish pass** — not done.
-- **Test counts**: web verified 2026-12-20 — 526 tests, 45 files, all passing
-  (`cd web && npm test -- --run`). Backend not re-verified in this session:
-  the sandboxed build fails on the `.gitmodules` placeholder
-  (`Access to the path '.../.gitmodules' is denied` from SourceLink git info),
-  not on code. Re-run `dotnet test AiGatewayOrchestrator.slnx` outside the
-  sandbox (or with `/p:EnableSourceLink=false`) and record the count here.
-  Last recorded backend count: 371 (vault log `2026-12-09-podman-compose-wsl-run.md`).
+- **Claude Code has no usable gateway on the dev stack**: the `anthropic-subscription`
+  gateway is switched off and no `anthropic-api-key` copies exist yet. With the retry
+  loop, Claude Code now waits instead of failing. Create the copies on the
+  Compatibility page ("Create Claude Code copy" on ghost-cli, 8token, no-token-limit).
+- **Switch Claude Code to a managed key**: finish `/setup`, point Claude Code at
+  `ANTHROPIC_BASE_URL=http://<host>:<web port>` with an `aigw_…` key, then drop the
+  legacy `GATEWAY_API_KEY` (`dev-local-key`).
+- **Retry loop, down-marking, mid-stream takeover with real traffic**: covered by tests
+  only; one real Claude Code session (watch the Sessions page) would confirm them.
+- **HTTPS**: not built in. Needed before the UI is reached over anything but localhost
+  (TLS reverse proxy in front of the web port).
+- **Proxmox deploy**: not done; `docker-compose.prod.yml` + `.env` + backups are ready for it.
+- **OAuth token refresh**: not implemented. `claude setup-token` tokens are long-lived;
+  likely enough to surface "token expired, paste a new one" instead of a refresh flow
+  (confirm the token lifetime first).
+- **Single API instance only**: gateway health locks are per process.
+- Dropped / low value at home scale: batch reorder endpoint, load testing.
+- Polish: unused `ModelSelector` component and tests, no warning when leaving the Keys
+  page while a new key is shown, `/impeccable` pass.
+
+Resolved since the previous handoff:
+- **Real Anthropic OAuth token**: verified 2026-12-10, a real `claude -p` request was
+  served through the relay by the subscription gateway (the relay sends
+  `anthropic-beta: oauth-2025-04-20`). Compatibility checks and the Playground still get a
+  bare 429 because Anthropic accepts subscription tokens only on Claude Code's own
+  requests; decided not to imitate Claude Code in test requests (verdict
+  `claude-code-only`).
+- **`.env.example`**: created.
+- **Test counts** (2026-12-21): backend 1046 (Domain 162, Infrastructure 270,
+  Application 387, Api 227), web 526 — all passing. The sandbox `.gitmodules` build
+  error from the previous handoff is an environment problem, not code. On this machine
+  run `dotnet` from outside the repo folder (global.json pins an SDK that is not
+  installed): `dotnet test <abs path>/AiGatewayOrchestrator.slnx`.
 
 ## Next steps (in order)
 
-1. Run the suites and record fresh counts:
-   `dotnet test AiGatewayOrchestrator.slnx` and `cd web && npm test -- --run`.
-   Update the counts above.
-2. Test a real Anthropic OAuth token against `/v1/messages` and `/v1/models`
-   (check whether an `anthropic-beta` header is needed for direct checks).
-3. Decide on OAuth token refresh; if yes, design before coding (see
-   `src/AiGatewayOrchestrator.Infrastructure/Providers/AnthropicAuth.cs`).
-4. Create `.env.example` from `docker-compose.yml` environment variables.
-5. Add batch reorder endpoint if still wanted; then load-test and plan the
-   Proxmox deploy.
+1. Create the Claude Code copies, finish `/setup`, move Claude Code to a managed key.
+2. Run one real Claude Code session and check the Sessions page (retry, takeover, health).
+3. Proxmox deploy with `docker-compose.prod.yml`, a TLS reverse proxy, and a scheduled
+   `scripts/backup.sh` copied off the host.
+4. Decide on token expiry handling for `anthropic-subscription`.
 
 ## How to run / verify
 
@@ -98,6 +109,13 @@ npm test -- --run
 docker compose up --build              # UI :3000, API :8080, PG :5432
 # Podman: POSTGRES_HOST_PORT=15432 API_HOST_PORT=18080 WEB_HOST_PORT=13000 \
 #         podman-compose -p aigw up -d --build
+
+# Production (copy .env.example to .env, set POSTGRES_PASSWORD)
+docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
+
+# Backup / restore (stack running; COMPOSE="podman-compose -p aigw" for Podman)
+scripts/backup.sh ./backups
+scripts/restore.sh ./backups/aigw-<timestamp>
 ```
 
 First run: open the UI, enter the one-time setup code from the API log

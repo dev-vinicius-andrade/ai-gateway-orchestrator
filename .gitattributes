@@ -1,0 +1,4 @@
+# Shell scripts and container configs run on Linux: keep LF on every checkout.
+*.sh text eol=lf
+*.conf.template text eol=lf
+Dockerfile text eol=lf
