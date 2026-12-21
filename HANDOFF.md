@@ -78,7 +78,7 @@ Resolved since the previous handoff:
   requests; decided not to imitate Claude Code in test requests (verdict
   `claude-code-only`).
 - **`.env.example`**: created.
-- **Test counts** (2026-12-21): backend 1046 (Domain 162, Infrastructure 270,
+- **Test counts** (2026-12-21): backend 1063 (Domain 162, Infrastructure 270,
   Application 387, Api 227), web 526 — all passing. The sandbox `.gitmodules` build
   error from the previous handoff is an environment problem, not code. On this machine
   run `dotnet` from outside the repo folder (global.json pins an SDK that is not

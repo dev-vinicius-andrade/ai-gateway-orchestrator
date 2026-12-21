@@ -51,6 +51,7 @@ public static class InfrastructureExtensions
         services.AddOptions<GatewayCompatibilityOptions>()
             .Bind(configuration.GetSection(GatewayCompatibilityOptions.SectionName))
             .Validate(options => options.CheckTimeout > TimeSpan.Zero, $"{GatewayCompatibilityOptions.SectionName}:CheckTimeout must be positive.")
+            .Validate(options => options.ClaudeCodeCliTimeout > TimeSpan.Zero, $"{GatewayCompatibilityOptions.SectionName}:ClaudeCodeCliTimeout must be positive.")
             .ValidateOnStart();
 
         // Typed HttpClients via IHttpClientFactory: credentials stay per-request on the
@@ -73,7 +74,8 @@ public static class InfrastructureExtensions
         services.AddTransient<IGatewayProvider>(sp => sp.GetRequiredService<ApiKeyGatewayProvider>());
         services.AddTransient<ITextSummarizationClient>(sp => sp.GetRequiredService<OpenAiTextSummarizationClient>());
         services.AddTransient<IAnthropicMessagesUpstream>(sp => sp.GetRequiredService<AnthropicMessagesUpstream>());
-        services.AddTransient<IGatewayCompatibilityProbe>(sp => sp.GetRequiredService<HttpGatewayCompatibilityProbe>());
+        services.AddSingleton<IClaudeCodeCliRunner, ProcessClaudeCodeCliRunner>();
+        services.AddTransient<IGatewayCompatibilityProbe, ClaudeCodeCliCompatibilityProbe>();
 
         return services;
     }

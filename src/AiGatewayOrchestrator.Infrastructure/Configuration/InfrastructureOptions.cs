@@ -45,6 +45,17 @@ public sealed class GatewayCompatibilityOptions
     /// <summary>Deadline of each compatibility check (POST
     /// /api/gateway-configurations/{id}/compatibility); the checks run one after another.</summary>
     public TimeSpan CheckTimeout { get; set; } = TimeSpan.FromSeconds(30);
+
+    /// <summary>Test <c>anthropic-subscription</c> gateways by running the official Claude Code
+    /// CLI with the stored token, when it is installed (Anthropic refuses hand-made requests
+    /// with a subscription token). False keeps the plain HTTP checks.</summary>
+    public bool UseClaudeCodeCli { get; set; } = true;
+
+    /// <summary>The Claude Code CLI executable: a name looked up on PATH, or a path.</summary>
+    public string ClaudeCodeCliPath { get; set; } = "claude";
+
+    /// <summary>Deadline of one Claude Code CLI run (start-up included).</summary>
+    public TimeSpan ClaudeCodeCliTimeout { get; set; } = TimeSpan.FromSeconds(90);
 }
 
 public sealed class SummarizationOptions
