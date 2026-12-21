@@ -136,3 +136,28 @@ describe("unsaved changes guard on in-app navigation", () => {
     expect(router.state.location.pathname).toBe("/gateways/gw-1/edit");
   });
 });
+
+describe("unsaved changes include the fallback models", () => {
+  it("adding a fallback model marks the form dirty", async () => {
+    const { user, router } = await openEditForm();
+    await user.type(screen.getByRole("combobox", { name: "Fallback models" }), "model-b");
+    await user.click(screen.getByRole("button", { name: "Add" }));
+
+    await user.click(screen.getByRole("link", { name: "History" }));
+
+    expect(discardDialog()).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe("/gateways/gw-1/edit");
+  });
+
+  it("removing every added fallback model leaves the form clean", async () => {
+    const { user, router } = await openEditForm();
+    await user.type(screen.getByRole("combobox", { name: "Fallback models" }), "model-b");
+    await user.click(screen.getByRole("button", { name: "Add" }));
+    await user.click(screen.getByRole("button", { name: "Remove model-b" }));
+
+    await user.click(screen.getByRole("link", { name: "History" }));
+
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    await waitFor(() => expect(router.state.location.pathname).toBe("/history"));
+  });
+});

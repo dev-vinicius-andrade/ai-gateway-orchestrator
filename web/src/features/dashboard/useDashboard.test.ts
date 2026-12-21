@@ -28,6 +28,7 @@ function config(name: string, priority: number, ultraMode = false, updatedAt = "
     providerType: "anthropic-subscription",
     priority,
     modelId: "claude-fable-5-2",
+    fallbackModelIds: [],
     effortLevel: "medium",
     ultraMode,
     enabled: true,

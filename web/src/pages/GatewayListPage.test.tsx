@@ -20,6 +20,7 @@ function config(overrides: Partial<GatewayConfiguration> = {}): GatewayConfigura
     providerType: "anthropic-subscription",
     priority: 1,
     modelId: "claude-fable-5-2",
+    fallbackModelIds: [],
     effortLevel: "medium",
     ultraMode: false,
     enabled: true,
@@ -111,6 +112,22 @@ describe("GatewayListPage", () => {
       "href",
       "/gateways/new",
     );
+  });
+
+  it("shows the model chain with the full chain in a title", () => {
+    mockHook({
+      isLoading: false,
+      items: [
+        config({ fallbackModelIds: ["claude-opus-5-5", "claude-haiku-5"] }),
+        config({ id: "gw-2", name: "Backup", priority: 2 }),
+      ],
+    });
+    renderPage();
+
+    const chain = "claude-fable-5-2 → claude-opus-5-5 → claude-haiku-5";
+    const meta = screen.getByText(`anthropic-subscription · ${chain}`);
+    expect(meta).toHaveAttribute("title", chain);
+    expect(screen.getByText("anthropic-subscription · claude-fable-5-2")).toHaveAttribute("title", "claude-fable-5-2");
   });
 
   it("disables boundary reorder buttons", () => {

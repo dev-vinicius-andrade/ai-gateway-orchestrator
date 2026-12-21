@@ -66,7 +66,15 @@ function AttemptList({ entry }: { entry: RoutingHistoryEntry }) {
       {orderAttempts(entry).map((attempt) => (
         <li key={`${attempt.order}-${attempt.gatewayId}`} className="history-attempt">
           <span className="history-attempt__order">{attempt.order}</span>
-          <span className="history-attempt__gateway">{attempt.gatewayName}</span>
+          <span className="history-attempt__gateway">
+            {attempt.gatewayName}
+            {attempt.modelId ? (
+              <>
+                {content.modelSeparator}
+                <span className="history-attempt__model">{attempt.modelId}</span>
+              </>
+            ) : null}
+          </span>
           <span className="history-attempt__provider">{attempt.providerType}</span>
           <StatusBadge tone={attempt.succeeded ? "ok" : "error"}>
             {attempt.succeeded ? content.attemptOk : content.attemptFailed}

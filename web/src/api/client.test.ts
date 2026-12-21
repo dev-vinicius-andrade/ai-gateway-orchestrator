@@ -15,6 +15,7 @@ const gateway: GatewayConfiguration = {
   providerType: "anthropic-subscription",
   priority: 1,
   modelId: "claude-fable-5-2",
+  fallbackModelIds: [],
   effortLevel: "high",
   ultraMode: false,
   enabled: true,
@@ -218,6 +219,26 @@ describe("HttpApiClient", () => {
     await expect(client.getGatewayConfiguration("gw-1")).resolves.toEqual(stored);
   });
 
+  it("normalizes a gateway without fallback models to an empty list (older backend)", async () => {
+    const { fallbackModelIds: _fallbacks, ...legacy } = gateway;
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(jsonResponse(legacy)));
+
+    await expect(client.getGatewayConfiguration("gw-1")).resolves.toEqual({ ...gateway, fallbackModelIds: [] });
+  });
+
+  it("keeps the stored fallback models in order", async () => {
+    const stored = { ...gateway, fallbackModelIds: ["model-b", "model-a"] };
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(jsonResponse(stored)));
+
+    await expect(client.getGatewayConfiguration("gw-1")).resolves.toEqual(stored);
+  });
+
+  it("rejects a gateway whose fallbackModelIds is not a list of strings", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(jsonResponse({ ...gateway, fallbackModelIds: "model-b" })));
+
+    await expect(client.getGatewayConfiguration("gw-1")).rejects.toThrow(/unexpected payload/);
+  });
+
   it("rejects a gateway whose credentialKeys is not a list of strings", async () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(jsonResponse({ ...gateway, credentialKeys: "apiKey" })));
 
@@ -374,8 +395,31 @@ describe("HttpApiClient", () => {
     const fetchMock = vi.fn().mockResolvedValue(jsonResponse([entry]));
     vi.stubGlobal("fetch", fetchMock);
 
-    await expect(client.listRoutingHistory()).resolves.toEqual([entry]);
+    // An older backend omits the attempt's model: it is normalized to null.
+    await expect(client.listRoutingHistory()).resolves.toEqual([
+      { ...entry, attempts: [{ ...entry.attempts[0], modelId: null }] },
+    ]);
     expect(fetchMock).toHaveBeenCalledWith("/api/routing-history?limit=50", expect.anything());
+  });
+
+  it("keeps the model each routing attempt used", async () => {
+    const entry = {
+      id: "h-2",
+      occurredAt: "2026-06-01T12:00:00Z",
+      outcome: "succeeded",
+      servedByGatewayId: "gw-1",
+      servedByGatewayName: "Primary",
+      modelUsed: "model-b",
+      tokensUsed: 12,
+      durationMs: 40,
+      attempts: [
+        { order: 1, gatewayId: "gw-1", gatewayName: "Primary", providerType: "api-key", succeeded: false, failureMessage: "HTTP 404", modelId: "model-a" },
+        { order: 2, gatewayId: "gw-1", gatewayName: "Primary", providerType: "api-key", succeeded: true, failureMessage: null, modelId: "model-b" },
+      ],
+    };
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(jsonResponse([entry])));
+
+    await expect(client.listRoutingHistory()).resolves.toEqual([entry]);
   });
 
   it("rejects routing history entries with malformed attempts", async () => {

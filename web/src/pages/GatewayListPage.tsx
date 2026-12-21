@@ -10,6 +10,7 @@ import { Toggle } from "../components/Toggle";
 import { ConfirmDeleteDialog } from "../features/gateway-list/ConfirmDeleteDialog";
 import { GatewayActivityBadges } from "../features/gateway-list/GatewayActivityBadges";
 import { isSwitchOnLocked } from "../features/gateway-list/activity";
+import { modelChain } from "../features/gateway-list/modelChain";
 import { useEnabledSwitches } from "../features/gateway-list/useEnabledSwitches";
 import { useParkedGateways } from "../features/gateway-list/useParkedGateways";
 import { gatewayListCopy } from "../features/gateway-list/copy";
@@ -283,8 +284,8 @@ export function GatewayListPage() {
                     </Link>
                     <GatewayActivityBadges gateway={config} />
                   </div>
-                  <span className="gateway-list__meta">
-                    {config.providerType} · {config.modelId}
+                  <span className="gateway-list__meta" title={modelChain(config)}>
+                    {config.providerType} · {modelChain(config)}
                   </span>
                 </div>
                 <div className="gateway-list__actions">

@@ -33,6 +33,7 @@ function config(
     providerType: "anthropic-subscription",
     priority,
     modelId: "test-model",
+    fallbackModelIds: [],
     effortLevel: "medium",
     ultraMode,
     enabled: true,

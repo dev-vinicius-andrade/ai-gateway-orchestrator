@@ -22,6 +22,7 @@ const servedEntry: RoutingHistoryEntry = {
       providerType: "anthropic-subscription",
       succeeded: true,
       failureMessage: null,
+      modelId: null,
     },
   ],
 };

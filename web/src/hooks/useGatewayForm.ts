@@ -4,6 +4,14 @@ import type { CreateGatewayConfigurationRequest, Credentials, EffortLevel, Gatew
 import { typedSchemaCredentials } from "../features/gateway-form/credentialSchema";
 import { makeInitialValues, prefilledCredentials, validateGatewayForm, type GatewayFormField, type GatewayFormErrors, type GatewayFormValidationOptions, type GatewayFormValues } from "../features/gateway-form/validation";
 
+function trimmedModels(models: readonly string[]): string[] {
+  return models.map((model) => model.trim());
+}
+
+function sameList(a: readonly string[], b: readonly string[]): boolean {
+  return a.length === b.length && a.every((item, index) => item === b[index]);
+}
+
 function trimCredentials(credentials: Credentials): Credentials {
   const result: Credentials = {};
   for (const [key, value] of Object.entries(credentials)) {
@@ -39,12 +47,14 @@ export function useGatewayForm(initial?: GatewayFormValues, options: GatewayForm
 
   /** `schemaKeys`: the credential keys of the current provider type's schema. */
   const createRequest = useCallback((schemaKeys: readonly string[] = []): CreateGatewayConfigurationRequest => {
+    const fallbackModelIds = trimmedModels(values.fallbackModelIds);
     return {
       name: values.name.trim(),
       // validate() rejects anything but a ProviderType before a create request.
       providerType: values.providerType as ProviderType,
       priority: Number(values.priority),
       modelId: values.modelId.trim(),
+      ...(fallbackModelIds.length > 0 ? { fallbackModelIds } : {}),
       effortLevel: values.effortLevel,
       ultraMode: values.ultraMode,
       enabled: values.enabled,
@@ -61,6 +71,8 @@ export function useGatewayForm(initial?: GatewayFormValues, options: GatewayForm
       if (values.name.trim() !== config.name) req.name = values.name.trim();
       if (Number(values.priority) !== config.priority) req.priority = Number(values.priority);
       if (values.modelId.trim() !== config.modelId) req.modelId = values.modelId.trim();
+      const fallbackModelIds = trimmedModels(values.fallbackModelIds);
+      if (!sameList(fallbackModelIds, config.fallbackModelIds ?? [])) req.fallbackModelIds = fallbackModelIds;
       if (values.effortLevel !== config.effortLevel) req.effortLevel = values.effortLevel as EffortLevel;
       if (values.ultraMode !== config.ultraMode) req.ultraMode = values.ultraMode;
       if (values.enabled !== config.enabled) req.enabled = values.enabled;

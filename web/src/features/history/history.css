@@ -129,6 +129,14 @@
   font-weight: 600;
 }
 
+.history-attempt__model {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}
+
 .history-attempt__provider {
   font-family: var(--font-mono);
   font-size: 12px;

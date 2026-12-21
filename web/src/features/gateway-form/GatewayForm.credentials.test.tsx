@@ -31,6 +31,7 @@ function gateway(overrides: Partial<GatewayConfiguration> = {}): GatewayConfigur
     providerType: "anthropic-api-key",
     priority: 1,
     modelId: "model-a",
+    fallbackModelIds: [],
     effortLevel: "high",
     ultraMode: false,
     enabled: true,

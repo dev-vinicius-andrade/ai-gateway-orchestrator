@@ -87,6 +87,7 @@ function isGatewayWithFlagsLike(value: unknown): boolean {
     isBooleanOrMissing(candidate.enabled) &&
     isBooleanOrMissing(candidate.providerTypeEnabled) &&
     (candidate.credentialKeys === undefined || isStringArray(candidate.credentialKeys)) &&
+    (candidate.fallbackModelIds === undefined || candidate.fallbackModelIds === null || isStringArray(candidate.fallbackModelIds)) &&
     (candidate.baseUrl === undefined || isStringOrNull(candidate.baseUrl)) &&
     (candidate.health === undefined || candidate.health === null || isGatewayHealthLike(candidate.health))
   );
@@ -190,8 +191,9 @@ function eventsQueryString({ after, limit }: EventsQuery): string {
 
 type GatewayPayload = Omit<
   GatewayConfiguration,
-  "enabled" | "providerTypeEnabled" | "credentialKeys" | "baseUrl"
+  "enabled" | "providerTypeEnabled" | "credentialKeys" | "baseUrl" | "fallbackModelIds"
 > & {
+  fallbackModelIds?: string[] | null;
   enabled?: boolean;
   providerTypeEnabled?: boolean;
   credentialKeys?: string[];
@@ -211,6 +213,7 @@ function normalizeGateway(value: unknown): GatewayConfiguration {
     providerTypeEnabled: payload.providerTypeEnabled ?? true,
     credentialKeys: payload.credentialKeys ?? [],
     baseUrl: payload.baseUrl ?? null,
+    fallbackModelIds: payload.fallbackModelIds ?? [],
   };
 }
 
@@ -309,8 +312,17 @@ function isRoutingAttemptLike(value: unknown): boolean {
     typeof candidate.gatewayName === "string" &&
     typeof candidate.providerType === "string" &&
     typeof candidate.succeeded === "boolean" &&
-    isStringOrNull(candidate.failureMessage)
+    isStringOrNull(candidate.failureMessage) &&
+    (candidate.modelId === undefined || isStringOrNull(candidate.modelId))
   );
+}
+
+/** Older backends omit the attempt's model. */
+function normalizeHistoryEntry(entry: RoutingHistoryEntry): RoutingHistoryEntry {
+  return {
+    ...entry,
+    attempts: entry.attempts.map((attempt) => ({ ...attempt, modelId: attempt.modelId ?? null })),
+  };
 }
 
 function isRoutingHistoryEntryLike(value: unknown): boolean {
@@ -709,7 +721,7 @@ export class HttpApiClient {
         "a list of routing history entries",
       );
     }
-    return body as RoutingHistoryEntry[];
+    return (body as RoutingHistoryEntry[]).map(normalizeHistoryEntry);
   }
 
   /**

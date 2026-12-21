@@ -200,9 +200,9 @@ export interface PreviewCall {
  */
 export type GatewayFixture = Omit<
   GatewayConfiguration,
-  "enabled" | "providerTypeEnabled" | "credentialKeys" | "baseUrl"
+  "enabled" | "providerTypeEnabled" | "credentialKeys" | "baseUrl" | "fallbackModelIds"
 > &
-  Partial<Pick<GatewayConfiguration, "enabled" | "providerTypeEnabled" | "credentialKeys" | "baseUrl">>;
+  Partial<Pick<GatewayConfiguration, "enabled" | "providerTypeEnabled" | "credentialKeys" | "baseUrl" | "fallbackModelIds">>;
 
 function withEnableFlags(config: GatewayFixture): GatewayConfiguration {
   return {
@@ -212,6 +212,7 @@ function withEnableFlags(config: GatewayFixture): GatewayConfiguration {
     // A saved gateway holds its type's required credentials unless the test says otherwise.
     credentialKeys: config.credentialKeys ?? requiredKeys(config.providerType),
     baseUrl: config.baseUrl ?? null,
+    fallbackModelIds: config.fallbackModelIds ?? [],
   };
 }
 

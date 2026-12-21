@@ -12,6 +12,11 @@ export interface GatewayConfiguration {
   providerType: string;
   priority: number;
   modelId: string;
+  /**
+   * Tried in order on this gateway when `modelId` is refused, before the next
+   * gateway. Older backends omit it; the client normalizes that to [].
+   */
+  fallbackModelIds: string[];
   effortLevel: EffortLevel;
   ultraMode: boolean;
   /** The per-gateway switch. Older backends omit it; the client normalizes that to true. */
@@ -203,6 +208,8 @@ export interface RoutingAttempt {
   providerType: string;
   succeeded: boolean;
   failureMessage: string | null;
+  /** The model this attempt used. Older backends omit it; the client normalizes that to null. */
+  modelId: string | null;
 }
 
 export interface RoutingHistoryEntry {
@@ -225,6 +232,8 @@ export interface CreateGatewayConfigurationRequest {
   providerType: ProviderType;
   priority: number;
   modelId: string;
+  /** Ordered fallback models; omitted means none. */
+  fallbackModelIds?: string[];
   effortLevel: EffortLevel;
   ultraMode: boolean;
   /** Omitted means enabled. */
@@ -236,6 +245,8 @@ export interface UpdateGatewayConfigurationRequest {
   name?: string;
   priority?: number;
   modelId?: string;
+  /** Omitted keeps the stored list; [] clears it. */
+  fallbackModelIds?: string[];
   effortLevel?: EffortLevel;
   ultraMode?: boolean;
   /** Omitted keeps the stored value. */

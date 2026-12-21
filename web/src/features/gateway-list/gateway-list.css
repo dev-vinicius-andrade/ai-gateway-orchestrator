@@ -170,6 +170,9 @@
   font-size: 12px;
   font-family: var(--font-mono);
   color: var(--text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .gateway-list__actions {

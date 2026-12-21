@@ -32,6 +32,7 @@ function config(overrides: Partial<GatewayConfiguration> = {}): GatewayConfigura
     providerType: "anthropic-subscription",
     priority: 1,
     modelId: "claude-fable-5-2",
+    fallbackModelIds: [],
     effortLevel: "medium",
     ultraMode: false,
     enabled: true,

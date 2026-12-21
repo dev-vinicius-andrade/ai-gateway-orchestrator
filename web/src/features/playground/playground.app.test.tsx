@@ -20,8 +20,8 @@ function failoverEntry(id: string): RoutingHistoryEntry {
     tokensUsed: 42,
     durationMs: 120,
     attempts: [
-      { order: 1, gatewayId: "gw-1", gatewayName: "Primary", providerType: "api-key", succeeded: false, failureMessage: "timed out" },
-      { order: 2, gatewayId: "gw-2", gatewayName: "Backup", providerType: "api-key", succeeded: true, failureMessage: null },
+      { order: 1, gatewayId: "gw-1", gatewayName: "Primary", providerType: "api-key", succeeded: false, failureMessage: "timed out", modelId: null },
+      { order: 2, gatewayId: "gw-2", gatewayName: "Backup", providerType: "api-key", succeeded: true, failureMessage: null, modelId: null },
     ],
   };
 }

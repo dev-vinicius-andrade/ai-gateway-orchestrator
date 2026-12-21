@@ -24,6 +24,7 @@ const config: GatewayConfiguration = {
   providerType: "anthropic-subscription",
   priority: 2,
   modelId: "model-a",
+  fallbackModelIds: [],
   effortLevel: "high",
   ultraMode: true,
   enabled: true,

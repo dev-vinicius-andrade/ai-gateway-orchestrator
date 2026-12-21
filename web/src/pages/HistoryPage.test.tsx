@@ -22,6 +22,7 @@ function attempt(overrides: Partial<RoutingAttempt> = {}): RoutingAttempt {
     providerType: "anthropic-subscription",
     succeeded: true,
     failureMessage: null,
+    modelId: null,
     ...overrides,
   };
 }
@@ -185,6 +186,31 @@ describe("HistoryPage list", () => {
     expect(row).toHaveTextContent("served by Bravo · gpt-x");
     expect(row).toHaveTextContent("2 attempts");
     expect(row).toHaveTextContent("2300 ms");
+  });
+
+  it("shows the model each attempt used next to its gateway", async () => {
+    const user = userEvent.setup();
+    const modelFallbackEntry = entry({
+      id: "model-fallback",
+      modelUsed: "model-b",
+      attempts: [
+        attempt({ succeeded: false, failureMessage: "HTTP 404: unknown model", modelId: "model-a" }),
+        attempt({ order: 2, modelId: "model-b" }),
+        attempt({ order: 3, gatewayId: "gw-3", gatewayName: "Charlie", succeeded: false, modelId: null }),
+      ],
+    });
+    listRoutingHistory.mockResolvedValue([modelFallbackEntry]);
+    renderHistory();
+
+    await screen.findByRole("list", { name: "History" });
+    const row = rowFor(modelFallbackEntry.occurredAt);
+    await user.click(within(row).getByRole("button", { expanded: false }));
+
+    const attempts = within(screen.getByRole("list", { name: "Attempts in the order tried" })).getAllByRole("listitem");
+    expect(attempts[0]).toHaveTextContent("Alpha · model-a");
+    expect(attempts[1]).toHaveTextContent("Alpha · model-b");
+    expect(attempts[2]).toHaveTextContent("Charlie");
+    expect(attempts[2]).not.toHaveTextContent("·");
   });
 
   it("renders a failed entry with the error tone and all gateways failed", async () => {

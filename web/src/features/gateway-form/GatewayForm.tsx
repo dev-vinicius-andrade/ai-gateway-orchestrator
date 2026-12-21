@@ -9,6 +9,7 @@ import { Toggle } from "../../components/Toggle";
 import { useGatewayForm } from "../../hooks/useGatewayForm";
 import { useUnsavedChangesWarning } from "../../hooks/useUnsavedChangesWarning";
 import { CredentialFields } from "./CredentialFields";
+import { FallbackModelsField } from "./FallbackModelsField";
 import { missingRequiredKeys, typedSchemaCredentials } from "./credentialSchema";
 import { gatewayFormContent as content } from "./content";
 import { ModelCombobox } from "./ModelCombobox";
@@ -338,6 +339,15 @@ export function GatewayForm({ config, fetchModels, previewModels, onSubmit, onCa
           onChange={(value) => form.setField("modelId", value)}
         />
       </Field>
+
+      <FallbackModelsField
+        value={form.values.fallbackModelIds}
+        onChange={(value) => form.setField("fallbackModelIds", value)}
+        primaryModelId={form.values.modelId}
+        groups={modelGroups}
+        loading={modelsLoading || catalog.state.status === "loading"}
+        error={fieldError("fallbackModelIds")}
+      />
 
       <Field label={content.effortLabel} htmlFor="effortLevel" error={fieldError("effortLevel")}>
         <select

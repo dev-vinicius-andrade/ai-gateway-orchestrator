@@ -37,6 +37,17 @@ export const gatewayFormContent = {
   modelListLoading: "Loading models…",
   modelNoMatch: (typed: string) => `No match: “${typed}” will be used as a custom model ID.`,
   modelGroupError: (error: string) => `Could not list models: ${error}`,
+  fallbackLabel: "Fallback models",
+  fallbackHint:
+    "Tried in order on this gateway when the model above is refused (403/404/429/unknown model). Then the next gateway.",
+  fallbackAddInputLabel: "Fallback model to add",
+  fallbackAddLabel: "Add",
+  fallbackListLabel: "Fallback models in the order tried",
+  fallbackEmpty: "No fallback models",
+  fallbackMoveUpLabel: (modelId: string) => `Move ${modelId} up`,
+  fallbackMoveDownLabel: (modelId: string) => `Move ${modelId} down`,
+  fallbackRemoveLabel: "Remove",
+  fallbackRemoveAriaLabel: (modelId: string) => `Remove ${modelId}`,
   effortLabel: "Effort level",
   ultraModeLabel: "Ultra mode",
   enabledLabel: "Enabled",
@@ -97,5 +108,12 @@ export const gatewayFormContent = {
     credentialKeyRequired:
       "A credential row needs a key or an empty row to remove.",
     credentialRequired: (key: string) => `Enter ${key}.`,
+    fallback: {
+      tooMany: (max: number) => `Up to ${max} fallback models. Remove one before adding another.`,
+      blank: "A fallback model cannot be blank.",
+      tooLong: (max: number) => `A fallback model ID can be at most ${max} characters.`,
+      samePrimary: (modelId: string) => `${modelId} is already the primary model. Pick a different fallback.`,
+      duplicate: (modelId: string) => `${modelId} is already in the fallback list.`,
+    },
   },
 } as const;

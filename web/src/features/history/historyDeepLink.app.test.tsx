@@ -13,6 +13,7 @@ function attempt(order: number, name: string, succeeded: boolean): RoutingAttemp
     providerType: "api-key",
     succeeded,
     failureMessage: succeeded ? null : "HTTP 529: overloaded",
+    modelId: null,
   };
 }
 

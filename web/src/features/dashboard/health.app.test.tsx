@@ -13,6 +13,7 @@ function config(id: string, priority: number, overrides: Partial<GatewayConfigur
     providerType: "anthropic-api-key",
     priority,
     modelId: "model-a",
+    fallbackModelIds: [],
     effortLevel: "high",
     ultraMode: false,
     enabled: true,

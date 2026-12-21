@@ -11,6 +11,7 @@ function config(id: string, priority: number): GatewayConfiguration {
     providerType: "anthropic-subscription",
     priority,
     modelId: "model-a",
+    fallbackModelIds: [],
     effortLevel: "high",
     ultraMode: false,
     enabled: true,

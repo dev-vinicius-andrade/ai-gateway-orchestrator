@@ -16,6 +16,7 @@ function gateway(id: string, name: string, priority: number, providerType = "api
     providerType,
     priority,
     modelId: "claude-fable-5.2",
+    fallbackModelIds: [],
     effortLevel: "high",
     ultraMode: false,
     enabled: true,
