@@ -7,7 +7,10 @@ using Xunit;
 
 namespace AiGatewayOrchestrator.Application.Tests.Services.Relay;
 
-/// <summary>Upstream double: each gateway (by name) answers with a scripted reply; every request is recorded.</summary>
+/// <summary>
+/// Upstream double: each gateway (by name) answers with a scripted reply; a script for one model
+/// of a gateway (<see cref="ScriptModel"/>) wins over the gateway's own. Every request is recorded.
+/// </summary>
 internal sealed class ScriptedUpstream : IAnthropicMessagesUpstream
 {
     private readonly Dictionary<string, Func<CancellationToken, Task<UpstreamReply>>> _scripts = [];
@@ -20,6 +23,15 @@ internal sealed class ScriptedUpstream : IAnthropicMessagesUpstream
 
     public void Script(string gatewayName, Func<CancellationToken, Task<UpstreamReply>> reply) =>
         _scripts[gatewayName] = reply;
+
+    /// <summary>Scripts the reply of one model of a gateway (the request's <c>ModelId</c>).</summary>
+    public void ScriptModel(string gatewayName, string modelId, Func<CancellationToken, Task<UpstreamReply>> reply) =>
+        _scripts[ModelKey(gatewayName, modelId)] = reply;
+
+    /// <summary>The (gateway, model) of every request, in the order sent.</summary>
+    public IReadOnlyList<string> SentModels => [.. _requests.Select(request => $"{request.Gateway.Name}/{request.ModelId}")];
+
+    private static string ModelKey(string gatewayName, string? modelId) => $"{gatewayName}|{modelId}";
 
     /// <summary>Streams the events, then ends normally.</summary>
     public void Streams(string gatewayName, params ServerSentEvent[] events) =>
@@ -60,6 +72,10 @@ internal sealed class ScriptedUpstream : IAnthropicMessagesUpstream
     public static Func<CancellationToken, Task<UpstreamReply>> Stream(params ServerSentEvent[] events) =>
         _ => Task.FromResult(UpstreamReply.Streaming(Play(events, Ending.End)));
 
+    /// <summary>Streams the events, then the connection breaks.</summary>
+    public static Func<CancellationToken, Task<UpstreamReply>> StreamThenDrop(params ServerSentEvent[] events) =>
+        _ => Task.FromResult(UpstreamReply.Streaming(Play(events, Ending.Drop)));
+
     public void NeverAnswers(string gatewayName) =>
         Script(gatewayName, async cancellationToken =>
         {
@@ -72,8 +88,9 @@ internal sealed class ScriptedUpstream : IAnthropicMessagesUpstream
         lock (_requests)
             _requests.Add(request);
 
-        return _scripts.TryGetValue(request.Gateway.Name, out var reply)
-            ? reply(cancellationToken)
+        return _scripts.TryGetValue(ModelKey(request.Gateway.Name, request.ModelId), out var modelReply)
+            || _scripts.TryGetValue(request.Gateway.Name, out modelReply)
+            ? modelReply(cancellationToken)
             : throw new InvalidOperationException($"No script for gateway {request.Gateway.Name}");
     }
 

@@ -8,6 +8,15 @@ public sealed class InvalidGatewayConfigurationException(string reason) : Domain
     public static InvalidGatewayConfigurationException TooLong(string field, int maxLength) =>
         new($"Gateway configuration '{field}' must be at most {maxLength} characters.");
 
+    public static InvalidGatewayConfigurationException TooManyFallbackModels(int max) =>
+        new($"Gateway configuration 'fallbackModelIds' must list at most {max} models.");
+
+    public static InvalidGatewayConfigurationException DuplicateFallbackModel(string modelId) =>
+        new($"Gateway configuration 'fallbackModelIds' lists '{modelId}' more than once.");
+
+    public static InvalidGatewayConfigurationException FallbackRepeatsPrimaryModel(string modelId) =>
+        new($"Model '{modelId}' is the gateway's primary model and one of its fallback models; a model may appear only once.");
+
     public static InvalidGatewayConfigurationException ProviderTypeDisabled(string providerType) =>
         new($"Provider type '{providerType}' is disabled in the server configuration (Gateways:EnabledProviderTypes), so its gateways cannot be enabled.");
 

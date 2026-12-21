@@ -90,10 +90,12 @@ public sealed class PostgresGatewayConfigurationRepositoryTests : IDisposable
     [Fact]
     public async Task RowInsertedWithoutTheEnabledColumn_ReadsAsEnabled()
     {
+        // FallbackModelIds is listed only because SQLite (EnsureCreated) has no column default;
+        // on PostgreSQL the AddGatewayFallbackModels migration gives existing rows an empty array.
         var id = Guid.NewGuid();
         var now = DateTimeOffset.UtcNow;
         await _context.Database.ExecuteSqlAsync(
-            $"""INSERT INTO "GatewayConfigurations" ("Id", "Name", "ProviderType", "Priority", "ModelId", "EffortLevel", "UltraMode", "CredentialsJson", "CreatedAt", "UpdatedAt") VALUES ({id}, 'legacy', 'api-key', 1, 'm', 'medium', 0, '[]', {now}, {now})""");
+            $"""INSERT INTO "GatewayConfigurations" ("Id", "Name", "ProviderType", "Priority", "ModelId", "EffortLevel", "UltraMode", "CredentialsJson", "CreatedAt", "UpdatedAt", "FallbackModelIds") VALUES ({id}, 'legacy', 'api-key', 1, 'm', 'medium', 0, '[]', {now}, {now}, '[]')""");
 
         var columnDefault = await _context.Database
             .SqlQueryRaw<bool>("""SELECT "Enabled" AS "Value" FROM "GatewayConfigurations" WHERE "Name" = 'legacy'""")
@@ -225,6 +227,49 @@ public sealed class PostgresGatewayConfigurationRepositoryTests : IDisposable
         Assert.NotNull(retrieved);
         Assert.Equal("sk-test-123", retrieved!.Credentials["apiKey"]);
         Assert.Equal("us-east-1", retrieved.Credentials["region"]);
+    }
+
+    [Fact]
+    public async Task AddAsync_RoundTripsTheFallbackModelsInOrder()
+    {
+        var configuration = GatewayConfiguration.Create(
+            "fallbacks", "api-key", Priority.From(1), "primary", EffortLevel.Medium, false, new Dictionary<string, string>(),
+            fallbackModelIds: ["second", "third"]);
+
+        await _repository.AddAsync(configuration);
+        _context.ChangeTracker.Clear();
+
+        var retrieved = await _repository.GetByIdAsync(configuration.Id);
+        Assert.Equal(["primary", "second", "third"], retrieved!.Models);
+    }
+
+    [Fact]
+    public async Task AddAsync_WithoutFallbackModels_ReadsAnEmptyList()
+    {
+        var configuration = CreateTestConfiguration("plain", "api-key", 1);
+
+        await _repository.AddAsync(configuration);
+        _context.ChangeTracker.Clear();
+
+        var retrieved = await _repository.GetByIdAsync(configuration.Id);
+        Assert.Empty(retrieved!.FallbackModelIds);
+    }
+
+    [Fact]
+    public async Task UpdateAsync_PersistsChangedAndClearedFallbackModels()
+    {
+        var configuration = CreateTestConfiguration("switch", "api-key", 1);
+        await _repository.AddAsync(configuration);
+
+        configuration.UpdateFallbackModels(["a", "b"]);
+        await _repository.UpdateAsync(configuration);
+        _context.ChangeTracker.Clear();
+        Assert.Equal(["a", "b"], (await _repository.GetByIdAsync(configuration.Id))!.FallbackModelIds);
+
+        configuration.UpdateFallbackModels([]);
+        await _repository.UpdateAsync(configuration);
+        _context.ChangeTracker.Clear();
+        Assert.Empty((await _repository.GetByIdAsync(configuration.Id))!.FallbackModelIds);
     }
 
     private static GatewayConfiguration Rehydrate(Guid id, string name, int priority, DateTimeOffset createdAt) =>

@@ -92,7 +92,7 @@ public sealed class RoutingEngineHistoryTests
         Assert.InRange(entry.OccurredAt, before.AddSeconds(-1), DateTimeOffset.UtcNow.AddSeconds(1));
         Assert.Equal(TimeSpan.Zero, entry.OccurredAt.Offset);
         var attempt = Assert.Single(entry.Attempts);
-        Assert.Equal(new RoutingAttempt(1, config.Id, "Primary", "openai", true, null), attempt);
+        Assert.Equal(new RoutingAttempt(1, config.Id, "Primary", "openai", true, null, "model-openai"), attempt);
     }
 
     [Fact]
@@ -111,7 +111,7 @@ public sealed class RoutingEngineHistoryTests
 
         var entry = Assert.Single(_recorded);
         var attempt = Assert.Single(entry.Attempts);
-        Assert.Equal(new RoutingAttempt(1, active.Id, "Active", "openai", true, null), attempt);
+        Assert.Equal(new RoutingAttempt(1, active.Id, "Active", "openai", true, null, "model-openai"), attempt);
     }
 
     [Fact]
@@ -131,8 +131,8 @@ public sealed class RoutingEngineHistoryTests
         Assert.Equal("Second", entry.ServedByGatewayName);
         Assert.Collection(
             entry.Attempts,
-            attempt => Assert.Equal(new RoutingAttempt(1, first.Id, "First", "anthropic", false, "Anthropic subscription gateway returned HTTP 529"), attempt),
-            attempt => Assert.Equal(new RoutingAttempt(2, second.Id, "Second", "openai", true, null), attempt));
+            attempt => Assert.Equal(new RoutingAttempt(1, first.Id, "First", "anthropic", false, "Anthropic subscription gateway returned HTTP 529", "model-anthropic"), attempt),
+            attempt => Assert.Equal(new RoutingAttempt(2, second.Id, "Second", "openai", true, null, "model-openai"), attempt));
     }
 
     [Fact]
@@ -173,7 +173,7 @@ public sealed class RoutingEngineHistoryTests
         Assert.Collection(
             entry.Attempts,
             attempt => Assert.Equal(new RoutingAttempt(1, orphan.Id, "Orphan", "unknown-type", false, "no provider for type 'unknown-type'"), attempt),
-            attempt => Assert.Equal(new RoutingAttempt(2, served.Id, "Served", "openai", true, null), attempt));
+            attempt => Assert.Equal(new RoutingAttempt(2, served.Id, "Served", "openai", true, null, "model-openai"), attempt));
         await _summarizer.DidNotReceiveWithAnyArgs().SummarizeAsync(default!, default!, default);
     }
 

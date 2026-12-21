@@ -200,6 +200,7 @@ public sealed class GatewayConfigurationApplicationService(
             ProviderType = AnthropicProviderTypes.ApiKey,
             Priority = priority,
             ModelId = source.ModelId,
+            FallbackModelIds = [.. source.FallbackModelIds],
             EffortLevel = source.EffortLevel.Value,
             UltraMode = source.UltraMode,
             Credentials = CopyCredentials(source.Credentials),
@@ -228,7 +229,8 @@ public sealed class GatewayConfigurationApplicationService(
             EffortLevel.From(request.EffortLevel),
             request.UltraMode,
             request.Credentials,
-            request.Enabled ?? enabledByDefault);
+            request.Enabled ?? enabledByDefault,
+            request.FallbackModelIds);
 
     // Switching a gateway on is refused while its provider type is disabled in the server
     // configuration; switching off, and keeping an already-on gateway on, are always allowed.
@@ -271,8 +273,7 @@ public sealed class GatewayConfigurationApplicationService(
         if (request.Priority.HasValue)
             configuration.UpdatePriority(Priority.From(request.Priority.Value));
 
-        if (request.ModelId is not null)
-            configuration.UpdateModel(request.ModelId);
+        ApplyModels(configuration, request.ModelId, request.FallbackModelIds);
 
         if (request.EffortLevel is not null)
             configuration.UpdateEffort(EffortLevel.From(request.EffortLevel));
@@ -284,6 +285,23 @@ public sealed class GatewayConfigurationApplicationService(
 
         if (request.Enabled.HasValue)
             ApplyEnabled(configuration, request.Enabled.Value);
+    }
+
+    // Both given: validated together, so a fallback can become the primary in one request.
+    private static void ApplyModels(GatewayConfiguration configuration, string? modelId, List<string>? fallbackModelIds)
+    {
+        switch (modelId, fallbackModelIds)
+        {
+            case ({ } primary, { } fallbacks):
+                configuration.ChangeModels(primary, fallbacks);
+                break;
+            case ({ } primary, null):
+                configuration.UpdateModel(primary);
+                break;
+            case (null, { } fallbacks):
+                configuration.UpdateFallbackModels(fallbacks);
+                break;
+        }
     }
 
     private static void ApplyEnabled(GatewayConfiguration configuration, bool enabled)

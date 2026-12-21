@@ -53,7 +53,7 @@ public sealed class PostgresRoutingHistoryStoreTests : IDisposable
             Attempt(1, message: "HTTP 529: overloaded"),
             Attempt(2, message: "timed out"),
             Attempt(3, message: "no provider for type 'x'"),
-            new RoutingAttempt(4, servedBy, "Served gateway", "openai", true, null),
+            new RoutingAttempt(4, servedBy, "Served gateway", "openai", true, null, "gpt-4o"),
         };
         var entry = new RoutingHistoryEntry(
             Guid.NewGuid(),
@@ -180,5 +180,43 @@ public sealed class PostgresRoutingHistoryStoreTests : IDisposable
         var stored = Assert.Single(await CreateStore().GetRecentAsync(RoutingHistoryLimit.Default));
         Assert.Equal("Gone", stored.ServedByGatewayName);
         Assert.Equal("Gone", Assert.Single(stored.Attempts).GatewayName);
+    }
+
+    [Fact]
+    public async Task AddAsync_RoundTripsTheModelOfEveryAttempt()
+    {
+        var gateway = Guid.NewGuid();
+        var attempts = new[]
+        {
+            new RoutingAttempt(1, gateway, "G1", "anthropic-subscription", false, "HTTP 404", "claude-a"),
+            new RoutingAttempt(2, gateway, "G1", "anthropic-subscription", true, null, "claude-b"),
+        };
+
+        await CreateStore().AddAsync(CreateEntry(BaseTime, attempts));
+        _context.ChangeTracker.Clear();
+
+        var stored = Assert.Single(await CreateStore().GetRecentAsync(RoutingHistoryLimit.Default));
+        Assert.Equal(["claude-a", "claude-b"], stored.Attempts.Select(attempt => attempt.ModelId));
+    }
+
+    // Rows written before attempts recorded their model have no ModelId in the attempts JSON.
+    [Fact]
+    public async Task GetRecentAsync_ReadsOldAttemptsWithoutAModelAsNull()
+    {
+        var gateway = Guid.NewGuid();
+        _context.RoutingHistoryEntries.Add(new RoutingHistoryEntryEntity
+        {
+            Id = Guid.NewGuid(),
+            OccurredAt = BaseTime.UtcDateTime,
+            Outcome = nameof(RoutingOutcome.Failed),
+            DurationMs = 3,
+            AttemptsJson = $$"""[{"Order":1,"GatewayId":"{{gateway}}","GatewayName":"Old","ProviderType":"openai","Succeeded":false,"FailureMessage":"timed out"}]""",
+        });
+        await _context.SaveChangesAsync();
+        _context.ChangeTracker.Clear();
+
+        var stored = Assert.Single(await CreateStore().GetRecentAsync(RoutingHistoryLimit.Default));
+        Assert.Equal(new RoutingAttempt(1, gateway, "Old", "openai", false, "timed out"), Assert.Single(stored.Attempts));
+        Assert.Null(stored.Attempts[0].ModelId);
     }
 }

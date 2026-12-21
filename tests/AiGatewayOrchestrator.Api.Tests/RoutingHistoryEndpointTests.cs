@@ -22,7 +22,7 @@ public sealed class RoutingHistoryEndpointTests
         ["id", "occurredAt", "outcome", "servedByGatewayId", "servedByGatewayName", "modelUsed", "tokensUsed", "durationMs", "attempts"];
 
     private static readonly string[] AttemptProperties =
-        ["order", "gatewayId", "gatewayName", "providerType", "succeeded", "failureMessage"];
+        ["order", "gatewayId", "gatewayName", "providerType", "succeeded", "failureMessage", "modelId"];
 
     private static readonly DateTimeOffset BaseTime = new(2026, 12, 9, 10, 0, 0, TimeSpan.Zero);
 
@@ -51,7 +51,7 @@ public sealed class RoutingHistoryEndpointTests
         var served = new RoutingHistoryEntry(
             Guid.NewGuid(), BaseTime.AddMinutes(1), RoutingOutcome.Succeeded, gatewayB, "Gateway B", "gpt-4o", 42, 1500,
             [new RoutingAttempt(1, gatewayA, "Gateway A", "anthropic-subscription", false, "HTTP 529: overloaded"),
-             new RoutingAttempt(2, gatewayB, "Gateway B", "api-key", true, null)]);
+             new RoutingAttempt(2, gatewayB, "Gateway B", "api-key", true, null, "gpt-4o")]);
         var failed = new RoutingHistoryEntry(
             Guid.NewGuid(), BaseTime, RoutingOutcome.Failed, null, null, null, null, 30,
             [new RoutingAttempt(1, gatewayA, "Gateway A", "anthropic-subscription", false, "timed out")]);
@@ -88,6 +88,8 @@ public sealed class RoutingHistoryEndpointTests
         Assert.Equal(2, attempts[1].GetProperty("order").GetInt32());
         Assert.True(attempts[1].GetProperty("succeeded").GetBoolean());
         Assert.Equal(JsonValueKind.Null, attempts[1].GetProperty("failureMessage").ValueKind);
+        Assert.Equal(JsonValueKind.Null, attempts[0].GetProperty("modelId").ValueKind);
+        Assert.Equal("gpt-4o", attempts[1].GetProperty("modelId").GetString());
 
         var second = entries[1];
         Assert.Equal(EntryProperties, PropertyNames(second));

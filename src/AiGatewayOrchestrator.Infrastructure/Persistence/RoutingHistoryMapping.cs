@@ -5,7 +5,8 @@ namespace AiGatewayOrchestrator.Infrastructure.Persistence;
 
 /// <summary>
 /// Maps routing history entries to and from their storage row. The attempts JSON uses its
-/// own storage shape so renaming domain members never breaks rows already written.
+/// own storage shape so renaming domain members never breaks rows already written; rows
+/// written before attempts recorded their model read with a null <c>ModelId</c>.
 /// </summary>
 internal static class RoutingHistoryMapping
 {
@@ -41,10 +42,10 @@ internal static class RoutingHistoryMapping
             .ToList();
 
     private static StoredAttempt ToStored(RoutingAttempt attempt) =>
-        new(attempt.Order, attempt.GatewayId, attempt.GatewayName, attempt.ProviderType, attempt.Succeeded, attempt.FailureMessage);
+        new(attempt.Order, attempt.GatewayId, attempt.GatewayName, attempt.ProviderType, attempt.Succeeded, attempt.FailureMessage, attempt.ModelId);
 
     private static RoutingAttempt ToDomain(StoredAttempt stored) =>
-        new(stored.Order, stored.GatewayId, stored.GatewayName, stored.ProviderType, stored.Succeeded, stored.FailureMessage);
+        new(stored.Order, stored.GatewayId, stored.GatewayName, stored.ProviderType, stored.Succeeded, stored.FailureMessage, stored.ModelId);
 
     private sealed record StoredAttempt(
         int Order,
@@ -52,5 +53,6 @@ internal static class RoutingHistoryMapping
         string GatewayName,
         string ProviderType,
         bool Succeeded,
-        string? FailureMessage);
+        string? FailureMessage,
+        string? ModelId = null);
 }

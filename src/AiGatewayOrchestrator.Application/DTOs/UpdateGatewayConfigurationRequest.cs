@@ -5,6 +5,10 @@ public sealed class UpdateGatewayConfigurationRequest
     public string? Name { get; set; }
     public int? Priority { get; set; }
     public string? ModelId { get; set; }
+
+    /// <summary>The ordered fallback models: omitted or null keeps the stored list, an empty list clears it.
+    /// Checked against the resulting primary model, so one request can promote a fallback to primary.</summary>
+    public List<string>? FallbackModelIds { get; set; }
     public string? EffortLevel { get; set; }
     public bool? UltraMode { get; set; }
 

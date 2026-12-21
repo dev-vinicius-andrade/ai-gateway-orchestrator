@@ -72,6 +72,73 @@ public sealed class GatewayConfigurationsEndpointTests
     }
 
     [Fact]
+    public async Task Post_WithFallbackModelIds_Returns201WithThemInOrder()
+    {
+        using var factory = new GatewayApiFactory();
+        factory.AddProvider("primary");
+        factory.Repository.AddAsync(Arg.Any<GatewayConfiguration>(), Arg.Any<CancellationToken>())
+            .Returns(callInfo => callInfo.ArgAt<GatewayConfiguration>(0));
+        using var client = factory.CreateAuthenticatedClient();
+
+        using var response = await client.PostAsync(
+            Route,
+            Json("""{"name":"gw","providerType":"primary","priority":1,"modelId":"m","fallbackModelIds":[" f1 ","f2"],"credentials":{}}"""));
+
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        Assert.Equal(["f1", "f2"], body.RootElement.GetProperty("fallbackModelIds").EnumerateArray().Select(model => model.GetString()));
+    }
+
+    [Theory]
+    [InlineData("""{"name":"gw","providerType":"primary","priority":1,"modelId":"m","fallbackModelIds":["M"],"credentials":{}}""")]
+    [InlineData("""{"name":"gw","providerType":"primary","priority":1,"modelId":"m","fallbackModelIds":["a","a"],"credentials":{}}""")]
+    [InlineData("""{"name":"gw","providerType":"primary","priority":1,"modelId":"m","fallbackModelIds":["  "],"credentials":{}}""")]
+    public async Task Post_InvalidFallbackModelIds_Returns400ProblemDetails_AndDoesNotSave(string json)
+    {
+        using var factory = new GatewayApiFactory();
+        factory.AddProvider("primary");
+        using var client = factory.CreateAuthenticatedClient();
+
+        using var response = await client.PostAsync(Route, Json(json));
+
+        await AssertProblemDetailsAsync(response, HttpStatusCode.BadRequest, json);
+        await factory.Repository.DidNotReceiveWithAnyArgs().AddAsync(default!, default);
+    }
+
+    [Fact]
+    public async Task Put_EmptyFallbackModelIds_ClearsThem_AndOmittedKeepsThem()
+    {
+        using var factory = new GatewayApiFactory();
+        var configuration = StoredConfiguration(factory, "gw");
+        configuration.UpdateFallbackModels(["f1"]);
+        using var client = factory.CreateAuthenticatedClient();
+
+        using var kept = await client.PutAsync($"{Route}/{configuration.Id}", Json("""{"name":"renamed"}"""));
+        using var keptBody = JsonDocument.Parse(await kept.Content.ReadAsStringAsync());
+        using var cleared = await client.PutAsync($"{Route}/{configuration.Id}", Json("""{"fallbackModelIds":[]}"""));
+        using var clearedBody = JsonDocument.Parse(await cleared.Content.ReadAsStringAsync());
+
+        Assert.Equal(["f1"], keptBody.RootElement.GetProperty("fallbackModelIds").EnumerateArray().Select(model => model.GetString()));
+        Assert.Equal(0, clearedBody.RootElement.GetProperty("fallbackModelIds").GetArrayLength());
+    }
+
+    [Fact]
+    public async Task Put_ModelIdAlreadyAFallback_Returns400_UnlessTheFallbacksChangeToo()
+    {
+        using var factory = new GatewayApiFactory();
+        var configuration = StoredConfiguration(factory, "gw");
+        configuration.UpdateFallbackModels(["f1"]);
+        using var client = factory.CreateAuthenticatedClient();
+
+        using var refused = await client.PutAsync($"{Route}/{configuration.Id}", Json("""{"modelId":"f1"}"""));
+        using var promoted = await client.PutAsync($"{Route}/{configuration.Id}", Json("""{"modelId":"f1","fallbackModelIds":["m"]}"""));
+
+        Assert.Equal(HttpStatusCode.BadRequest, refused.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, promoted.StatusCode);
+        Assert.Equal(["f1", "m"], configuration.Models);
+    }
+
+    [Fact]
     public async Task Put_Name_RenamesConfiguration()
     {
         using var factory = new GatewayApiFactory();

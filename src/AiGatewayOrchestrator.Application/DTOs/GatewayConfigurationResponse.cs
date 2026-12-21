@@ -11,6 +11,9 @@ public sealed class GatewayConfigurationResponse
     public string ProviderType { get; set; } = "";
     public int Priority { get; set; }
     public string ModelId { get; set; } = "";
+
+    /// <summary>Models tried in order on this gateway after <see cref="ModelId"/> failed with a model-specific error.</summary>
+    public IReadOnlyList<string> FallbackModelIds { get; set; } = [];
     public string EffortLevel { get; set; } = "";
     public bool UltraMode { get; set; }
 
@@ -51,6 +54,7 @@ public sealed class GatewayConfigurationResponse
             ProviderType = entity.ProviderType,
             Priority = entity.Priority.Value,
             ModelId = entity.ModelId,
+            FallbackModelIds = [.. entity.FallbackModelIds],
             EffortLevel = entity.EffortLevel.Value,
             UltraMode = entity.UltraMode,
             Enabled = entity.Enabled,

@@ -11,10 +11,13 @@ namespace AiGatewayOrchestrator.Application.Services;
 
 /// <summary>
 /// Routes a prompt through the active gateways in priority order, failing over with a
-/// summarized context, in one pass. Inactive gateways (turned off, or their provider type
-/// disabled in the server configuration) and gateways the circuit breaker marked down are
-/// skipped and never appear in the attempts; every attempt's outcome is reported to the
-/// gateway health tracker. Every routing that reaches the gateways (served or all failed) is
+/// summarized context, in one pass. Each gateway is tried with its primary model, then with its
+/// fallback models in order while the failures are model-level (<see cref="ModelFailoverPolicy"/>);
+/// the context is summarized only when routing moves on to another gateway. Inactive gateways
+/// (turned off, or their provider type disabled in the server configuration) and gateways the
+/// circuit breaker marked down are skipped and never appear in the attempts; every attempt's
+/// outcome is reported to the gateway health tracker, except refused requests and model-level
+/// failures on a model that is not the gateway's last one. Every routing that reaches the gateways (served or all failed) is
 /// recorded in the routing history; recording failures are logged and never change the
 /// outcome. Nothing is recorded when no gateway is available or the caller cancelled.
 /// </summary>
@@ -84,53 +87,70 @@ public sealed class RoutingEngine(
         var failures = new List<string>();
         var currentPrompt = prompt;
 
-        for (var index = 0; index < configurations.Count; index++)
+        foreach (var config in configurations)
         {
-            var config = configurations[index];
-            var outcome = await TrySingleProviderAsync(config, order: index + 1, currentPrompt, cancellationToken);
-            attempts.Add(outcome.Attempt);
-            await ReportHealthAsync(config, outcome, call, cancellationToken);
+            var gateway = await TryGatewayModelsAsync(config, firstOrder: attempts.Count + 1, currentPrompt, call, cancellationToken);
+            attempts.AddRange(gateway.Attempts);
+            failures.AddRange(gateway.Failures);
 
-            if (outcome.Response is not null)
-                return new RoutingRun(outcome.Response, config, attempts, failures);
+            if (gateway.Response is not null)
+                return new RoutingRun(gateway.Response, config, attempts, failures);
 
-            if (outcome.FailoverReason is null)
-                continue;
-
-            failures.Add(outcome.FailoverReason);
-            currentPrompt = await BuildFallbackPromptAsync(currentPrompt, config.ProviderType, cancellationToken);
+            if (gateway.FailedOver)
+                currentPrompt = await BuildFallbackPromptAsync(currentPrompt, config.ProviderType, cancellationToken);
         }
 
         return new RoutingRun(Response: null, ServedBy: null, attempts, failures);
     }
 
-    private async Task<ProviderOutcome> TrySingleProviderAsync(
+    // The gateway's models in order, until one serves the prompt or a failure is not about the model.
+    private async Task<GatewayOutcome> TryGatewayModelsAsync(
         GatewayConfiguration config,
+        int firstOrder,
+        GatewayPrompt prompt,
+        RelayCallContext call,
+        CancellationToken cancellationToken)
+    {
+        if (ResolveProvider(config.ProviderType) is not { } provider)
+            return GatewayOutcome.From([ProviderOutcome.NoProvider(firstOrder, config)]);
+
+        var outcomes = new List<ProviderOutcome>();
+        foreach (var candidate in GatewayModelCandidate.ListFor(config))
+        {
+            var outcome = await TrySingleModelAsync(provider, candidate, firstOrder + outcomes.Count, prompt, cancellationToken);
+            outcomes.Add(outcome);
+            await ReportHealthAsync(candidate, outcome, call, cancellationToken);
+            if (!outcome.MovesToNextModel)
+                break;
+        }
+
+        return GatewayOutcome.From(outcomes);
+    }
+
+    private static async Task<ProviderOutcome> TrySingleModelAsync(
+        IGatewayProvider provider,
+        GatewayModelCandidate candidate,
         int order,
         GatewayPrompt prompt,
         CancellationToken cancellationToken)
     {
-        var provider = ResolveProvider(config.ProviderType);
-
-        if (provider is null)
-            return ProviderOutcome.NoProvider(order, config);
-
         try
         {
-            var adaptedPrompt = AdaptPromptToConfig(prompt, config);
+            var adaptedPrompt = AdaptPromptToCandidate(prompt, candidate);
             var response = await provider.SendPromptAsync(adaptedPrompt, cancellationToken);
-            return ProviderOutcome.Served(order, config, response);
+            return ProviderOutcome.Served(order, candidate, response);
         }
         catch (Exception ex)
         {
-            return ProviderOutcome.Failed(order, config, ex);
+            return ProviderOutcome.Failed(order, candidate, ex);
         }
     }
 
-    // Only the gateway's own trouble counts: no provider, a refused request (400/413) and the
-    // caller going away say nothing about the gateway's health.
+    // Only the gateway's own trouble counts: no provider, a refused request (400/413), a
+    // model-level failure while the gateway has models left to try, and the caller going away
+    // say nothing about the gateway's health.
     private async Task ReportHealthAsync(
-        GatewayConfiguration config,
+        GatewayModelCandidate candidate,
         ProviderOutcome outcome,
         RelayCallContext call,
         CancellationToken cancellationToken)
@@ -139,13 +159,10 @@ public sealed class RoutingEngine(
             return;
 
         if (outcome.Response is not null)
-            await healthTracker.ReportSuccessAsync(config, call, CancellationToken.None);
-        else if (outcome.Failure is { } failure && !IsRequestRejection(failure))
-            await healthTracker.ReportFailureAsync(config, DescribeFailure(failure), StatusOf(failure), call, CancellationToken.None);
+            await healthTracker.ReportSuccessAsync(candidate.Gateway, call, CancellationToken.None);
+        else if (outcome is { Failure: { } failure, Step: { } step } && ModelFailoverPolicy.CountsAgainstGateway(step, candidate.IsLastModel))
+            await healthTracker.ReportFailureAsync(candidate.Gateway, DescribeFailure(failure), StatusOf(failure), call, CancellationToken.None);
     }
-
-    private static bool IsRequestRejection(Exception failure) =>
-        StatusOf(failure) is { } status && UpstreamFailoverPolicy.RejectsRequest(status);
 
     private static int? StatusOf(Exception failure) =>
         failure is GatewayProviderException { StatusCode: { } status } ? (int)status : null;
@@ -153,13 +170,13 @@ public sealed class RoutingEngine(
     private IGatewayProvider? ResolveProvider(string providerType) =>
         providers.FirstOrDefault(p => p.CanHandle(providerType));
 
-    private static GatewayPrompt AdaptPromptToConfig(GatewayPrompt prompt, GatewayConfiguration config) =>
+    private static GatewayPrompt AdaptPromptToCandidate(GatewayPrompt prompt, GatewayModelCandidate candidate) =>
         prompt with
         {
-            ModelId = config.ModelId,
-            EffortLevel = config.EffortLevel,
-            UltraMode = config.UltraMode,
-            Credentials = config.Credentials,
+            ModelId = candidate.ModelId,
+            EffortLevel = candidate.Gateway.EffortLevel,
+            UltraMode = candidate.Gateway.UltraMode,
+            Credentials = candidate.Gateway.Credentials,
         };
 
     private async Task<GatewayPrompt> BuildFallbackPromptAsync(
@@ -223,17 +240,59 @@ public sealed class RoutingEngine(
                 : null;
     }
 
-    private sealed record ProviderOutcome(RoutingAttempt Attempt, GatewayResponse? Response, string? FailoverReason, Exception? Failure = null)
+    /// <summary>
+    /// One attempt (gateway, model). <see cref="Step"/> says where routing goes after a failure;
+    /// the provider message stands in for the response body when classifying a 400.
+    /// </summary>
+    private sealed record ProviderOutcome(
+        RoutingAttempt Attempt,
+        GatewayResponse? Response,
+        string? FailoverReason,
+        Exception? Failure = null,
+        FailoverStep? Step = null)
     {
-        public static ProviderOutcome Served(int order, GatewayConfiguration config, GatewayResponse response) =>
-            new(RoutingAttempt.Success(order, config), response, FailoverReason: null);
+        public bool MovesToNextModel => Step is FailoverStep.NextModel;
+
+        public static ProviderOutcome Served(int order, GatewayModelCandidate candidate, GatewayResponse response) =>
+            new(RoutingAttempt.Success(order, candidate.Gateway, candidate.ModelId), response, FailoverReason: null);
 
         // No provider: recorded as a failed attempt but not a failover (no summarization),
-        // and not listed in AllGatewaysFailedException.Failures.
+        // and not listed in AllGatewaysFailedException.Failures. No model was sent.
         public static ProviderOutcome NoProvider(int order, GatewayConfiguration config) =>
             new(RoutingAttempt.Failure(order, config, $"no provider for type '{config.ProviderType}'"), Response: null, FailoverReason: null);
 
-        public static ProviderOutcome Failed(int order, GatewayConfiguration config, Exception exception) =>
-            new(RoutingAttempt.Failure(order, config, DescribeFailure(exception)), Response: null, $"{config.ProviderType}: {exception.Message}", exception);
+        public static ProviderOutcome Failed(int order, GatewayModelCandidate candidate, Exception exception) =>
+            new(
+                RoutingAttempt.Failure(order, candidate.Gateway, DescribeFailure(exception), candidate.ModelId),
+                Response: null,
+                FailoverReasonOf(candidate, exception),
+                exception,
+                ModelFailoverPolicy.Classify(StatusOf(exception), exception.Message));
+
+        private static string FailoverReasonOf(GatewayModelCandidate candidate, Exception exception) =>
+            candidate.HasFallbacks
+                ? $"{candidate.Gateway.ProviderType} ({candidate.ModelId}): {exception.Message}"
+                : $"{candidate.Gateway.ProviderType}: {exception.Message}";
+    }
+
+    /// <summary>
+    /// Every attempt made on one gateway. <see cref="FailedOver"/> is true when its last attempt
+    /// failed in a way that moves routing to the next gateway with a summarized context.
+    /// </summary>
+    private sealed record GatewayOutcome(
+        IReadOnlyList<RoutingAttempt> Attempts,
+        IReadOnlyList<string> Failures,
+        GatewayResponse? Response,
+        bool FailedOver)
+    {
+        public static GatewayOutcome From(IReadOnlyList<ProviderOutcome> outcomes)
+        {
+            var last = outcomes[^1];
+            return new GatewayOutcome(
+                [.. outcomes.Select(outcome => outcome.Attempt)],
+                [.. outcomes.Select(outcome => outcome.FailoverReason).OfType<string>()],
+                last.Response,
+                FailedOver: last.Response is null && last.FailoverReason is not null);
+        }
     }
 }

@@ -206,6 +206,16 @@ public sealed class AnthropicMessagesUpstreamTests
     }
 
     [Fact]
+    public async Task SendAsync_WithAnAttemptModel_SendsThatModelInsteadOfThePrimary()
+    {
+        _handler.NextResponse = Sse("");
+
+        using var _ = await CreateSut().SendAsync(Request() with { ModelId = "claude-fallback-1" });
+
+        Assert.Equal("claude-fallback-1", (string?)JsonNode.Parse(_handler.Body!)!["model"]);
+    }
+
+    [Fact]
     public async Task SendAsync_KeepsClientEffort()
     {
         _handler.NextResponse = Sse("");

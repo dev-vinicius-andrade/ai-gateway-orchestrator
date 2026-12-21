@@ -13,7 +13,8 @@ namespace AiGatewayOrchestrator.Infrastructure.Providers;
 /// Sends a relayed Messages API request to one Anthropic gateway, authenticated with the
 /// gateway's own credential (see <see cref="AnthropicAuth"/>; the client's own key is never
 /// forwarded). The body
-/// is the client's, with <c>model</c> replaced by the gateway's model and, for
+/// is the client's, with <c>model</c> replaced by the attempt's model (the request's
+/// <see cref="UpstreamMessagesRequest.ModelId"/>, else the gateway's primary model) and, for
 /// <c>/v1/messages</c>, <c>output_config.effort</c> defaulted to the gateway's effort when the
 /// client set none. The HttpClient has no timeout (registered with an infinite one): the
 /// relay enforces first-event and idle timeouts through the cancellation token. A request of a
@@ -72,7 +73,7 @@ internal sealed class AnthropicMessagesUpstream(
     internal static JsonObject BuildBody(UpstreamMessagesRequest request)
     {
         var body = request.Body.DeepClone().AsObject();
-        body["model"] = request.Gateway.ModelId;
+        body["model"] = request.ModelId ?? request.Gateway.ModelId;
         if (request.Endpoint == AnthropicMessagesEndpoint.Messages)
             DefaultEffort(body, request.Gateway.EffortLevel.Value);
 

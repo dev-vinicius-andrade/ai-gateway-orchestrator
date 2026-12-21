@@ -21,16 +21,21 @@ namespace AiGatewayOrchestrator.Application.Services;
 /// Inactive gateways (turned off, or their provider type disabled in the server configuration)
 /// and gateways the circuit breaker marked down are skipped.
 /// <list type="bullet">
-/// <item>A gateway that fails before replying (network error, timeout, 401/403/404/408/409/429,
-/// 5xx, 529) is replaced by the next one with the same body. 400 and 413 go back verbatim.</item>
-/// <item>A gateway that dies in the middle of a streamed reply is taken over by the next one
-/// (see <see cref="MessagesStreamTakeover"/>) so the client still receives one complete message.</item>
+/// <item>Each gateway is tried with its primary model, then with each of its fallback models
+/// (<see cref="GatewayConfiguration.FallbackModelIds"/>) before the next gateway: every
+/// (gateway, model) pair is one attempt. <see cref="ModelFailoverPolicy"/> decides what a
+/// failure means: a model-level failure (403, 404, 429, 529, a 400 mentioning the model) moves
+/// on to the gateway's next model; a gateway-level one (network error, timeout, 401, other
+/// 5xx, ...) skips the gateway's remaining models. Other 400s and 413 go back verbatim.</item>
+/// <item>A gateway that dies in the middle of a streamed reply is taken over by the next
+/// candidate (see <see cref="MessagesStreamTakeover"/>) so the client still receives one complete message.</item>
 /// <item>When every gateway of a round failed, the relay waits (<see cref="MessagesRelayOptions.RetryDelays"/>)
 /// and starts another round, until a gateway answers or the call's retry budget runs out. A streamed
 /// call is committed as an event stream at the first wait and receives a <c>ping</c> every 10 s while
 /// it waits; from then on errors reach the client as an <c>error</c> event.</item>
 /// </list>
-/// Every attempt's outcome is reported to the gateway health tracker; every step of a
+/// Every attempt's outcome is reported to the gateway health tracker, except a model-level
+/// failure on a model that is not the gateway's last one; every step of a
 /// <c>/v1/messages</c> call is recorded on its session's timeline. Gateway-produced errors use
 /// Anthropic's error shape. One routing history entry is recorded per <c>/v1/messages</c> call
 /// (best effort, no content, its id is the call's request id); none when the client went away.
@@ -202,7 +207,7 @@ public sealed class AnthropicMessagesRelay(
         call.Run.NoteRound(selection);
         foreach (var gateway in selection.Eligible)
         {
-            var reply = await TryCompleteAsync(call, gateway, selection.Board, cancellationToken);
+            var reply = await GatewayDecisiveReplyAsync(call, gateway, selection.Board, cancellationToken);
             if (reply is not null)
                 return reply;
         }
@@ -210,49 +215,62 @@ public sealed class AnthropicMessagesRelay(
         return null;
     }
 
-    private async Task<RelayReply?> TryCompleteAsync(
+    // The gateway's models in order, until one answers decisively or a failure is not about the model.
+    private async Task<RelayReply?> GatewayDecisiveReplyAsync(
         RelayCall call,
         GatewayConfiguration gateway,
         GatewayHealthBoard board,
         CancellationToken cancellationToken)
     {
-        call.Timeline.AttemptStarting(gateway, continuesReply: false, deliveredBlocks: 0);
+        foreach (var candidate in GatewayModelCandidate.ListFor(gateway))
+        {
+            var attempt = await TryCompleteAsync(call, candidate, board, cancellationToken);
+            if (attempt.Verdict is not AttemptVerdict.NextModel)
+                return attempt.Reply;
+        }
+
+        return null;
+    }
+
+    private async Task<CompleteAttempt> TryCompleteAsync(
+        RelayCall call,
+        GatewayModelCandidate candidate,
+        GatewayHealthBoard board,
+        CancellationToken cancellationToken)
+    {
+        call.Timeline.AttemptStarting(candidate, continuesReply: false, deliveredBlocks: 0);
         // A non-streamed reply arrives only once the whole generation is done: one deadline
         // for the complete reply, never restarted.
         using var timeout = new AttemptTimeout(cancellationToken, Settings.CompleteReplyTimeout, Settings.CompleteReplyTimeout);
         try
         {
             using var reply = await upstream.SendAsync(
-                UpstreamRequest(call, gateway, board, call.Request.Body, stream: false),
+                UpstreamRequest(call, candidate, board, call.Request.Body, stream: false),
                 timeout.Token);
-            return await ClassifyCompleteReplyAsync(call, gateway, reply);
+            return await ClassifyCompleteReplyAsync(call, candidate, reply);
         }
         catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {
-            await RecordFailoverAsync(call, gateway, AttemptFailure.From(ex));
-            return null;
+            return CompleteAttempt.Failed(await RecordFailoverAsync(call, candidate, AttemptFailure.From(ex)));
         }
     }
 
-    private async Task<RelayReply?> ClassifyCompleteReplyAsync(RelayCall call, GatewayConfiguration gateway, UpstreamReply reply)
+    private async Task<CompleteAttempt> ClassifyCompleteReplyAsync(RelayCall call, GatewayModelCandidate candidate, UpstreamReply reply)
     {
         if (reply.IsSuccess)
         {
             var usage = ReadUsage(reply.Body);
-            call.Run.RecordServed(gateway, usage.OutputTokens ?? 0);
+            call.Run.RecordServed(candidate, usage.OutputTokens ?? 0);
             call.Run.RecordUsage(usage);
-            await ReportSuccessAsync(call, gateway);
-            return RelayReply.Verbatim(reply);
+            await ReportSuccessAsync(call, candidate.Gateway);
+            return CompleteAttempt.Finished(RelayReply.Verbatim(reply));
         }
 
-        if (!UpstreamFailoverPolicy.RejectsRequest(reply.StatusCode))
-        {
-            await RecordFailoverAsync(call, gateway, AttemptFailure.FromStatus(reply.StatusCode));
-            return null;
-        }
+        if (ModelFailoverPolicy.Classify(reply.StatusCode, reply.Body) is not FailoverStep.RejectRequest)
+            return CompleteAttempt.Failed(await RecordFailoverAsync(call, candidate, AttemptFailure.FromReply(reply)));
 
-        call.Run.RecordRejected(gateway, DescribeStatus(reply.StatusCode));
-        return RelayReply.Verbatim(reply);
+        call.Run.RecordRejected(candidate, DescribeStatus(reply.StatusCode));
+        return CompleteAttempt.Finished(RelayReply.Verbatim(reply));
     }
 
     // ---- streamed relay -----------------------------------------------------------------
@@ -294,41 +312,60 @@ public sealed class AnthropicMessagesRelay(
         call.Run.NoteRound(selection);
         foreach (var gateway in selection.Eligible)
         {
-            if (await TryStreamAsync(call, gateway, selection.Board, takeover, cancellationToken))
+            if (await StreamThroughModelsAsync(call, gateway, selection.Board, takeover, cancellationToken))
                 return true;
         }
 
         return false;
     }
 
-    /// <summary>Streams one gateway's reply into the client message. True when the call is finished.</summary>
-    private async Task<bool> TryStreamAsync(
+    // The gateway's models in order, until the call is finished or a failure is not about the model.
+    // Each model is a takeover candidate of its own, so a reply can move between models of one gateway.
+    private async Task<bool> StreamThroughModelsAsync(
         RelayCall call,
         GatewayConfiguration gateway,
         GatewayHealthBoard board,
         MessagesStreamTakeover takeover,
         CancellationToken cancellationToken)
     {
-        call.Timeline.AttemptStarting(gateway, takeover.Committed, takeover.DeliveredBlockCount);
+        foreach (var candidate in GatewayModelCandidate.ListFor(gateway))
+        {
+            var verdict = await TryStreamAsync(call, candidate, board, takeover, cancellationToken);
+            if (verdict is not AttemptVerdict.NextModel)
+                return verdict is AttemptVerdict.Finished;
+        }
+
+        return false;
+    }
+
+    /// <summary>Streams one gateway model's reply into the client message.</summary>
+    private async Task<AttemptVerdict> TryStreamAsync(
+        RelayCall call,
+        GatewayModelCandidate candidate,
+        GatewayHealthBoard board,
+        MessagesStreamTakeover takeover,
+        CancellationToken cancellationToken)
+    {
+        call.Timeline.AttemptStarting(candidate, takeover.Committed, takeover.DeliveredBlockCount);
         var body = takeover.BuildAttemptBody(call.Request.Body);
         takeover.BeginAttempt();
         using var timeout = new AttemptTimeout(cancellationToken, Settings.FirstEventTimeout, Settings.StreamIdleTimeout);
         try
         {
-            using var reply = await upstream.SendAsync(UpstreamRequest(call, gateway, board, body, stream: true), timeout.Token);
+            using var reply = await upstream.SendAsync(UpstreamRequest(call, candidate, board, body, stream: true), timeout.Token);
             return reply.Events is { } events
-                ? await PumpAsync(call, gateway, events, takeover, timeout, cancellationToken)
-                : await HandleCompleteReplyToStreamAsync(call, gateway, reply, takeover, cancellationToken);
+                ? await PumpAsync(call, candidate, events, takeover, timeout, cancellationToken)
+                : await HandleCompleteReplyToStreamAsync(call, candidate, reply, takeover, cancellationToken);
         }
         catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {
-            return await HandleInterruptionAsync(call, gateway, AttemptFailure.From(ex), takeover, cancellationToken);
+            return await HandleInterruptionAsync(call, candidate, AttemptFailure.From(ex), takeover, cancellationToken);
         }
     }
 
-    private async Task<bool> PumpAsync(
+    private async Task<AttemptVerdict> PumpAsync(
         RelayCall call,
-        GatewayConfiguration gateway,
+        GatewayModelCandidate candidate,
         IAsyncEnumerable<ServerSentEvent> events,
         MessagesStreamTakeover takeover,
         AttemptTimeout timeout,
@@ -342,28 +379,28 @@ public sealed class AnthropicMessagesRelay(
         }
 
         if (!takeover.Completed)
-            return await HandleInterruptionAsync(call, gateway, new AttemptFailure("stream ended before message_stop", StatusCode: null), takeover, cancellationToken);
+            return await HandleInterruptionAsync(call, candidate, AttemptFailure.Interrupted("stream ended before message_stop"), takeover, cancellationToken);
 
-        call.Run.RecordServed(gateway, outputTokens: 0);
-        await ReportSuccessAsync(call, gateway);
-        return true;
+        call.Run.RecordServed(candidate, outputTokens: 0);
+        await ReportSuccessAsync(call, candidate.Gateway);
+        return AttemptVerdict.Finished;
     }
 
     // A stream request answered with a complete (non-2xx) reply.
-    private async Task<bool> HandleCompleteReplyToStreamAsync(
+    private async Task<AttemptVerdict> HandleCompleteReplyToStreamAsync(
         RelayCall call,
-        GatewayConfiguration gateway,
+        GatewayModelCandidate candidate,
         UpstreamReply reply,
         MessagesStreamTakeover takeover,
         CancellationToken cancellationToken)
     {
-        var rejectsRequest = !takeover.Committed && UpstreamFailoverPolicy.RejectsRequest(reply.StatusCode);
+        var rejectsRequest = !takeover.Committed && ModelFailoverPolicy.Classify(reply.StatusCode, reply.Body) is FailoverStep.RejectRequest;
         if (!rejectsRequest)
-            return await HandleInterruptionAsync(call, gateway, AttemptFailure.FromStatus(reply.StatusCode), takeover, cancellationToken);
+            return await HandleInterruptionAsync(call, candidate, AttemptFailure.FromReply(reply), takeover, cancellationToken);
 
-        call.Run.RecordRejected(gateway, DescribeStatus(reply.StatusCode));
+        call.Run.RecordRejected(candidate, DescribeStatus(reply.StatusCode));
         await RejectAsync(call, reply, cancellationToken);
-        return true;
+        return AttemptVerdict.Finished;
     }
 
     // Before a keep-alive opened the client stream the gateway's answer goes back verbatim;
@@ -374,55 +411,49 @@ public sealed class AnthropicMessagesRelay(
             : call.Sink.ReplyAsync(RelayReply.Verbatim(reply), cancellationToken);
 
     /// <summary>
-    /// A gateway failed. Before the client stream was committed this is a plain failover.
-    /// After it, the next gateway takes the reply over, unless the reply is already usable:
+    /// A gateway model failed. Before the client stream was committed this is a plain failover.
+    /// After it, the next candidate takes the reply over, unless the reply is already usable:
     /// after the gateway's <c>message_delta</c> (only <c>message_stop</c> missing) the message
     /// is finished with that delta; after a delivered tool call it is finished with
     /// <c>stop_reason: tool_use</c>.
     /// </summary>
-    private async Task<bool> HandleInterruptionAsync(
+    private async Task<AttemptVerdict> HandleInterruptionAsync(
         RelayCall call,
-        GatewayConfiguration gateway,
+        GatewayModelCandidate candidate,
         AttemptFailure failure,
         MessagesStreamTakeover takeover,
         CancellationToken cancellationToken)
     {
         if (!takeover.Committed)
-        {
-            await RecordFailoverAsync(call, gateway, failure);
-            return false;
-        }
+            return await RecordFailoverAsync(call, candidate, failure);
 
         if (takeover.MessageDeltaReceived)
-            return await FinishAfterMessageDeltaAsync(call, gateway, failure, takeover, cancellationToken);
+            return await FinishAfterMessageDeltaAsync(call, candidate, failure, takeover, cancellationToken);
 
         var interruption = failure with { Reason = $"stream interrupted after {takeover.DeliveredBlockCount} content blocks: {failure.Reason}" };
         if (!takeover.ToolUseDelivered)
-        {
-            await RecordFailoverAsync(call, gateway, interruption);
-            return false;
-        }
+            return await RecordFailoverAsync(call, candidate, interruption);
 
-        logger.LogWarning("Gateway {GatewayName} failed after a tool call was delivered ({Reason}); finishing the message with stop_reason tool_use", gateway.Name, interruption.Reason);
-        call.Run.RecordServedAfterInterruption(gateway, interruption.Reason);
-        await ReportFailureAsync(call, gateway, interruption);
+        logger.LogWarning("Gateway {GatewayName} failed after a tool call was delivered ({Reason}); finishing the message with stop_reason tool_use", candidate.Gateway.Name, interruption.Reason);
+        call.Run.RecordServedAfterInterruption(candidate, interruption.Reason);
+        await ReportFailureAsync(call, candidate.Gateway, interruption);
         await WriteAsync(call.Sink, takeover.FinishWithToolUse(), cancellationToken);
-        return true;
+        return AttemptVerdict.Finished;
     }
 
-    private async Task<bool> FinishAfterMessageDeltaAsync(
+    private async Task<AttemptVerdict> FinishAfterMessageDeltaAsync(
         RelayCall call,
-        GatewayConfiguration gateway,
+        GatewayModelCandidate candidate,
         AttemptFailure failure,
         MessagesStreamTakeover takeover,
         CancellationToken cancellationToken)
     {
         var interruption = failure with { Reason = $"stream interrupted after message_delta: {failure.Reason}" };
-        logger.LogWarning("Gateway {GatewayName} failed after its message_delta ({Reason}); finishing the message without a takeover", gateway.Name, interruption.Reason);
-        call.Run.RecordServedAfterInterruption(gateway, interruption.Reason);
-        await ReportFailureAsync(call, gateway, interruption);
+        logger.LogWarning("Gateway {GatewayName} failed after its message_delta ({Reason}); finishing the message without a takeover", candidate.Gateway.Name, interruption.Reason);
+        call.Run.RecordServedAfterInterruption(candidate, interruption.Reason);
+        await ReportFailureAsync(call, candidate.Gateway, interruption);
         await WriteAsync(call.Sink, takeover.FinishAfterMessageDelta(), cancellationToken);
-        return true;
+        return AttemptVerdict.Finished;
     }
 
     private static async Task FinishAllFailedAsync(RelayCall call, MessagesStreamTakeover takeover, CancellationToken cancellationToken)
@@ -546,15 +577,17 @@ public sealed class AnthropicMessagesRelay(
 
     private static UpstreamMessagesRequest UpstreamRequest(
         RelayCall call,
-        GatewayConfiguration gateway,
+        GatewayModelCandidate candidate,
         GatewayHealthBoard board,
         JsonObject body,
         bool stream)
     {
+        var gateway = candidate.Gateway;
         var generation = board.Of(gateway.Id).SessionGeneration;
         return new UpstreamMessagesRequest(gateway, call.Endpoint, WithUpstreamSession(call, gateway, generation, body), call.Request.Headers, stream)
         {
             SessionGeneration = generation,
+            ModelId = candidate.ModelId,
         };
     }
 
@@ -568,12 +601,29 @@ public sealed class AnthropicMessagesRelay(
         return ClaudeCodeSession.WithUpstreamSession(body, ClaudeCodeSession.UpstreamSessionId(call.Context.SessionKey, gateway.Id, generation));
     }
 
-    private async Task RecordFailoverAsync(RelayCall call, GatewayConfiguration gateway, AttemptFailure failure)
+    /// <summary>
+    /// Records a failed attempt and says where the call goes next. A model-level failure is
+    /// reported to the health tracker only on the gateway's last model.
+    /// </summary>
+    private async Task<AttemptVerdict> RecordFailoverAsync(RelayCall call, GatewayModelCandidate candidate, AttemptFailure failure)
     {
-        logger.LogWarning("Messages relay: gateway {GatewayName} failed ({Reason}); trying the next gateway", gateway.Name, failure.Reason);
-        call.Run.RecordFailure(gateway, failure.Reason);
-        call.Timeline.AttemptFailed(gateway, failure.Reason);
-        await ReportFailureAsync(call, gateway, failure);
+        var verdict = failure.Step is FailoverStep.NextModel ? AttemptVerdict.NextModel : AttemptVerdict.NextGateway;
+        logger.LogWarning(
+            "Messages relay: gateway {GatewayName} failed with model {ModelId} ({Reason}); trying {NextCandidate}",
+            candidate.Gateway.Name,
+            candidate.ModelId,
+            failure.Reason,
+            verdict is AttemptVerdict.NextModel && !candidate.IsLastModel ? "its next model" : "the next gateway");
+        call.Run.RecordFailure(candidate, failure.Reason);
+        call.Timeline.AttemptFailed(candidate, failure.Reason);
+        await ReportCountedFailureAsync(call, candidate, failure);
+        return verdict;
+    }
+
+    private async Task ReportCountedFailureAsync(RelayCall call, GatewayModelCandidate candidate, AttemptFailure failure)
+    {
+        if (ModelFailoverPolicy.CountsAgainstGateway(failure.Step, candidate.IsLastModel))
+            await ReportFailureAsync(call, candidate.Gateway, failure);
     }
 
     // Health bookkeeping completes even when the client goes away right after the attempt.
@@ -650,13 +700,44 @@ public sealed class AnthropicMessagesRelay(
         }
     }
 
-    /// <summary>Why one attempt failed: credential-free reason plus the HTTP status when one was received.</summary>
-    private sealed record AttemptFailure(string Reason, int? StatusCode)
+    /// <summary>
+    /// Why one attempt failed: credential-free reason, the HTTP status when one was received, and
+    /// where the call goes next (<see cref="ModelFailoverPolicy.ClassifyFailover"/>).
+    /// </summary>
+    private sealed record AttemptFailure(string Reason, int? StatusCode, FailoverStep Step)
     {
-        public static AttemptFailure FromStatus(int statusCode) => new(DescribeStatus(statusCode), statusCode);
+        public static AttemptFailure FromReply(UpstreamReply reply) =>
+            new(DescribeStatus(reply.StatusCode), reply.StatusCode, ModelFailoverPolicy.ClassifyFailover(reply.StatusCode, reply.Body));
 
-        public static AttemptFailure From(Exception exception) =>
-            new(DescribeFailure(exception), exception is GatewayProviderException { StatusCode: { } status } ? (int)status : null);
+        public static AttemptFailure From(Exception exception)
+        {
+            int? statusCode = exception is GatewayProviderException { StatusCode: { } status } ? (int)status : null;
+            return new(DescribeFailure(exception), statusCode, ModelFailoverPolicy.ClassifyFailover(statusCode, exception.Message));
+        }
+
+        /// <summary>The stream broke off without an HTTP status: always the gateway's failure.</summary>
+        public static AttemptFailure Interrupted(string reason) => new(reason, StatusCode: null, FailoverStep.NextGateway);
+    }
+
+    /// <summary>Where a relayed call goes after one (gateway, model) attempt.</summary>
+    private enum AttemptVerdict
+    {
+        /// <summary>The client got its answer (a reply, a rejection or a finished stream).</summary>
+        Finished,
+
+        /// <summary>Try the same gateway's next model; after its last model, the next gateway.</summary>
+        NextModel,
+
+        /// <summary>Skip the gateway's remaining models.</summary>
+        NextGateway,
+    }
+
+    /// <summary>The outcome of one non-streamed attempt: the reply when it is decisive.</summary>
+    private sealed record CompleteAttempt(RelayReply? Reply, AttemptVerdict Verdict)
+    {
+        public static CompleteAttempt Finished(RelayReply reply) => new(reply, AttemptVerdict.Finished);
+
+        public static CompleteAttempt Failed(AttemptVerdict verdict) => new(Reply: null, verdict);
     }
 
     private sealed record GatewaySelection(
@@ -739,8 +820,8 @@ public sealed class AnthropicMessagesRelay(
         private readonly List<RoutingAttempt> _attempts = [];
         private int _attemptNumber;
 
-        // Latest failure per gateway, in the order the gateways first failed.
-        private readonly OrderedDictionary<Guid, string> _failures = [];
+        // Latest failure per gateway model, in the order they first failed.
+        private readonly OrderedDictionary<CandidateKey, string> _failures = [];
         private int _outputTokens;
         private int? _inputTokens;
         private string? _stopReason;
@@ -748,7 +829,7 @@ public sealed class AnthropicMessagesRelay(
         private string? _gaveUp;
         private string? _allDown;
 
-        public GatewayConfiguration? ServedBy { get; private set; }
+        public GatewayModelCandidate? ServedBy { get; private set; }
 
         public string FailureSummary
         {
@@ -779,31 +860,31 @@ public sealed class AnthropicMessagesRelay(
             _attempts.Add(attempt);
         }
 
-        public void RecordFailure(GatewayConfiguration gateway, string reason)
+        public void RecordFailure(GatewayModelCandidate candidate, string reason)
         {
-            AddAttempt(RoutingAttempt.Failure(++_attemptNumber, gateway, reason));
-            _failures[gateway.Id] = $"{gateway.Name}: {reason}";
+            AddAttempt(RoutingAttempt.Failure(++_attemptNumber, candidate.Gateway, reason, candidate.ModelId));
+            _failures[new CandidateKey(candidate.Gateway.Id, candidate.ModelId)] = $"{candidate.Label}: {reason}";
         }
 
         /// <summary>The request was refused as invalid (400/413): failed attempt, no failover, outcome failed.</summary>
-        public void RecordRejected(GatewayConfiguration gateway, string reason)
+        public void RecordRejected(GatewayModelCandidate candidate, string reason)
         {
-            AddAttempt(RoutingAttempt.Failure(++_attemptNumber, gateway, reason));
-            _rejection = $"Rejected by {gateway.Name}: {reason}";
+            AddAttempt(RoutingAttempt.Failure(++_attemptNumber, candidate.Gateway, reason, candidate.ModelId));
+            _rejection = $"Rejected by {candidate.Label}: {reason}";
         }
 
-        public void RecordServed(GatewayConfiguration gateway, int outputTokens)
+        public void RecordServed(GatewayModelCandidate candidate, int outputTokens)
         {
-            AddAttempt(RoutingAttempt.Success(++_attemptNumber, gateway));
-            ServedBy = gateway;
+            AddAttempt(RoutingAttempt.Success(++_attemptNumber, candidate.Gateway, candidate.ModelId));
+            ServedBy = candidate;
             _outputTokens += outputTokens;
         }
 
         /// <summary>The gateway broke off after a tool call; the relay finished its message, so it counts as served.</summary>
-        public void RecordServedAfterInterruption(GatewayConfiguration gateway, string reason)
+        public void RecordServedAfterInterruption(GatewayModelCandidate candidate, string reason)
         {
-            AddAttempt(RoutingAttempt.Failure(++_attemptNumber, gateway, reason));
-            ServedBy = gateway;
+            AddAttempt(RoutingAttempt.Failure(++_attemptNumber, candidate.Gateway, reason, candidate.ModelId));
+            ServedBy = candidate;
         }
 
         public void RecordOutputTokens(int outputTokens) => _outputTokens += outputTokens;
@@ -818,7 +899,9 @@ public sealed class AnthropicMessagesRelay(
 
         public RoutingHistoryEntry ToHistoryEntry(DateTimeOffset occurredAt, TimeSpan duration, Guid id) =>
             ServedBy is { } servedBy
-                ? RoutingHistoryEntry.Served(occurredAt, duration, _attempts, servedBy, new GatewayResponse("", servedBy.ModelId, _outputTokens), id)
+                ? RoutingHistoryEntry.Served(occurredAt, duration, _attempts, servedBy.Gateway, new GatewayResponse("", servedBy.ModelId, _outputTokens), id)
                 : RoutingHistoryEntry.Failed(occurredAt, duration, _attempts, id);
+
+        private readonly record struct CandidateKey(Guid GatewayId, string ModelId);
     }
 }

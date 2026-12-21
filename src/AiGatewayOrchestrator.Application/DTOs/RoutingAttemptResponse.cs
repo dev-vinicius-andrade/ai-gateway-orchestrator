@@ -13,6 +13,8 @@ public sealed class RoutingAttemptResponse
     public bool Succeeded { get; set; }
     /// <summary>Secret-free reason, at most 500 characters; null when the attempt succeeded.</summary>
     public string? FailureMessage { get; set; }
+    /// <summary>The model this attempt asked the gateway for; null when none was sent or the entry predates model recording.</summary>
+    public string? ModelId { get; set; }
 
     public static explicit operator RoutingAttemptResponse(RoutingAttempt attempt) =>
         new()
@@ -23,5 +25,6 @@ public sealed class RoutingAttemptResponse
             ProviderType = attempt.ProviderType,
             Succeeded = attempt.Succeeded,
             FailureMessage = attempt.FailureMessage,
+            ModelId = attempt.ModelId,
         };
 }

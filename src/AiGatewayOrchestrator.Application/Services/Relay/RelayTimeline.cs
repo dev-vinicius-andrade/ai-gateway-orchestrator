@@ -1,18 +1,19 @@
 using System.Globalization;
 using AiGatewayOrchestrator.Application.Interfaces;
 using AiGatewayOrchestrator.Application.Models;
-using AiGatewayOrchestrator.Domain.Entities;
 
 namespace AiGatewayOrchestrator.Application.Services.Relay;
 
 /// <summary>
 /// The session timeline events of one relayed call. A switch or takeover is recorded when an
-/// attempt starts after a failed one. A muted timeline (count_tokens) records nothing; gateway
-/// health events are recorded by the health tracker either way.
+/// attempt starts after a failed one. Attempt, switch, takeover and completion events carry the
+/// model the attempt used (a gateway may be tried with its primary model, then its fallbacks).
+/// A muted timeline (count_tokens) records nothing; gateway health events are recorded by the
+/// health tracker either way.
 /// </summary>
 internal sealed class RelayTimeline(IRelayEventRecorder recorder, RelayCallContext call, bool muted)
 {
-    private GatewayConfiguration? _lastFailed;
+    private GatewayModelCandidate? _lastFailed;
 
     public RelayCallContext Call => call;
 
@@ -24,29 +25,36 @@ internal sealed class RelayTimeline(IRelayEventRecorder recorder, RelayCallConte
             Detail = streamed ? "streamed" : "not streamed",
         });
 
-    public void AttemptFailed(GatewayConfiguration gateway, string reason)
+    public void AttemptFailed(GatewayModelCandidate candidate, string reason)
     {
-        _lastFailed = gateway;
-        Record(RelayEventDraft.About(RelayEventKinds.AttemptFailed, gateway) with { Detail = reason });
+        _lastFailed = candidate;
+        Record(RelayEventDraft.About(RelayEventKinds.AttemptFailed, candidate.Gateway) with { Detail = reason, Model = candidate.ModelId });
     }
 
     /// <summary>
-    /// A gateway is about to be tried. After a failed attempt this is a takeover when the client
-    /// already received part of the reply, else a switch (unless it is the same gateway again).
+    /// A gateway model is about to be tried. After a failed attempt this is a takeover when the
+    /// client already received part of the reply, else a switch (unless it is the same gateway
+    /// again: moving to a gateway's next model is shown by the failed attempt and the model of
+    /// the next events).
     /// </summary>
-    public void AttemptStarting(GatewayConfiguration gateway, bool continuesReply, int deliveredBlocks)
+    public void AttemptStarting(GatewayModelCandidate candidate, bool continuesReply, int deliveredBlocks)
     {
         if (_lastFailed is not { } failed)
             return;
 
         _lastFailed = null;
         if (continuesReply)
-            Record(RelayEventDraft.About(RelayEventKinds.Takeover, gateway) with
+            Record(RelayEventDraft.About(RelayEventKinds.Takeover, candidate.Gateway) with
             {
-                Detail = $"Continues the reply {failed.Name} broke off after {deliveredBlocks} content block{Plural(deliveredBlocks)}.",
+                Detail = $"Continues the reply {failed.Label} broke off after {deliveredBlocks} content block{Plural(deliveredBlocks)}.",
+                Model = candidate.ModelId,
             });
-        else if (failed.Id != gateway.Id)
-            Record(RelayEventDraft.About(RelayEventKinds.GatewaySwitched, gateway) with { Detail = $"{failed.Name} -> {gateway.Name}" });
+        else if (failed.Gateway.Id != candidate.Gateway.Id)
+            Record(RelayEventDraft.About(RelayEventKinds.GatewaySwitched, candidate.Gateway) with
+            {
+                Detail = $"{failed.Label} -> {candidate.Label}",
+                Model = candidate.ModelId,
+            });
     }
 
     public void RetryWait(int failedRound, TimeSpan wait, string reason) =>
@@ -55,10 +63,10 @@ internal sealed class RelayTimeline(IRelayEventRecorder recorder, RelayCallConte
             Detail = $"Round {failedRound} failed ({reason}); waiting {Seconds(wait)} s before round {failedRound + 1}.",
         });
 
-    public void Completed(GatewayConfiguration gateway, RelayUsage usage, TimeSpan duration) =>
-        Record(RelayEventDraft.About(RelayEventKinds.RequestCompleted, gateway) with
+    public void Completed(GatewayModelCandidate servedBy, RelayUsage usage, TimeSpan duration) =>
+        Record(RelayEventDraft.About(RelayEventKinds.RequestCompleted, servedBy.Gateway) with
         {
-            Model = gateway.ModelId,
+            Model = servedBy.ModelId,
             InputTokens = usage.InputTokens,
             OutputTokens = usage.OutputTokens,
             Detail = usage.StopReason is { } stopReason

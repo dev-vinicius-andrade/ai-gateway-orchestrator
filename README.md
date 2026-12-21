@@ -168,7 +168,9 @@ The compose file reads all of these from the shell or from a `.env` file next to
 
 ## Provider types and credentials
 
-A gateway configuration has a `providerType`, which is set when it is created, must be one of the types below and cannot be changed later, and a credentials map. Name (max 256 characters), provider type (128) and model id (256) must not be blank; invalid input returns 400. Gateways with the same priority are tried oldest first. Each gateway has an `enabled` switch (default `true`; optional on create and update, where omitting it keeps the stored value).
+A gateway configuration has a `providerType`, which is set when it is created, must be one of the types below and cannot be changed later, and a credentials map. Name (max 256 characters), provider type (128) and model id (256) must not be blank; invalid input returns 400. Gateways with the same priority are tried oldest first.
+
+Besides its primary `modelId`, a gateway may list up to 10 `fallbackModelIds`, tried in order on the same gateway before the next gateway (see [Fallback models](#fallback-models)). Each entry is trimmed, must not be blank or longer than 256 characters, and must differ (ignoring case) from the other entries and from `modelId`. On create, an omitted or `null` list means none. On update, omitting the field (or sending `null`) keeps the stored list and `[]` clears it; when `modelId` and `fallbackModelIds` are sent together they are checked against each other, so one request can promote a fallback to primary. Changing only `modelId` to a model that is already one of the fallbacks is refused with 400 (the model is not silently removed from the fallbacks). Every configuration response carries `fallbackModelIds` (an empty array when there are none). Compatibility checks test the primary model only. Each gateway has an `enabled` switch (default `true`; optional on create and update, where omitting it keeps the stored value).
 
 Credentials are write-only: the API never returns their values. Every configuration response carries `credentialKeys` (the names of the stored credentials: the provider type's declared keys in display order, then any other key alphabetically) and `baseUrl` (the stored `baseUrl` credential, an address rather than a secret, or `null`). Each provider type declares its credential fields (listed by `GET /api/provider-types`); after a create or update every required key must have a non-blank value, otherwise the API returns 400 `Missing required credential '<key>' for provider type '<type>'.` Keys the provider type does not declare are allowed and stored. On update (`PUT`) credentials change per key: an entry with a non-blank value sets or replaces that key, a blank value keeps the stored one, and an omitted or empty `credentials` map keeps everything; the optional `removeCredentialKeys` array deletes keys and is applied before `credentials`. Removing a required key without setting it again returns 400.
 
@@ -188,7 +190,7 @@ While a provider type is disabled by the server configuration, its gateways cann
 
 The API keeps a health record per gateway (table `GatewayHealth`, created on the first report, deleted with the gateway) and acts as a circuit breaker:
 
-- **Failure**: anything that makes the relay or prompt routing move on to the next gateway: a network error, a timeout, HTTP 401, 403, 404, 408, 409, 429, 5xx or 529, a stream that dies mid-reply. HTTP 400 and 413 (the request's own fault), a client that disconnects and a gateway skipped because it is inactive or down do not count.
+- **Failure**: anything that makes the relay or prompt routing move on to the next gateway: a network error, a timeout, HTTP 401, 403, 404, 408, 409, 429, 5xx or 529, a stream that dies mid-reply. HTTP 400 and 413 (the request's own fault), a client that disconnects and a gateway skipped because it is inactive or down do not count. A model-level failure (see [Fallback models](#fallback-models)) counts only on the gateway's last model: a 404 on the primary model followed by a success on a fallback leaves the gateway healthy.
 - **Marked down**: after `Gateways__Health__FailureThreshold` (10) consecutive failures the gateway is marked down (a "trip") for the cooldown of that trip (`Gateways__Health__Cooldowns`: 1, 5, then 15 minutes). While down it is skipped by the relay, prompt routing and the status probe (`status: "down"`, `detail` `marked down until 14:05:00 UTC (trip 2 of 3): <last failure reason>`). When the period ends the gateway is on trial: its next call decides, a success brings it back up, a single failure marks it down again with the next cooldown.
 - **Switched off (parked)**: one trip more than there are cooldowns (the 4th by default) switches the gateway off (`enabled: false`) and clears its health; it stays off until you turn it on again.
 - A success clears the failure streak, and also the trip count when the last trip is older than `Gateways__Health__TripResetAfter` (1 hour).
@@ -305,13 +307,25 @@ The manager UI calls the same endpoints with its session cookie instead of a key
 ## Failover and context summarization
 
 1. The API loads every active gateway configuration (see [Active gateways](#active-gateways)) ordered by priority (1 is highest).
-2. It sends the prompt to the first gateway, using that gateway's model, effort level and ultra mode.
-3. If the call fails (an HTTP error, a timeout, missing credentials, an empty reply or an unreachable host), the conversation is rebuilt before it goes to the next gateway. The caller's own system messages always stay first, followed by a system message stating which provider failed:
+2. It sends the prompt to the first gateway, using that gateway's model, effort level and ultra mode. After a model-level failure it tries the same gateway's fallback models in order, with the same conversation (see [Fallback models](#fallback-models)).
+3. If the gateway fails (a gateway-level failure, or every one of its models failed) (an HTTP error, a timeout, missing credentials, an empty reply or an unreachable host), the conversation is rebuilt before it goes to the next gateway. The caller's own system messages always stay first, followed by a system message stating which provider failed:
    - If `Summarization__BaseUrl`, `Summarization__ApiKey` and `Summarization__Model` are all set, an AI summary of the transcript is added as a system message, followed by the latest user message unchanged.
    - Otherwise, or if the summarization call fails, the last 3 non-system messages are kept (heuristic summary).
 4. This repeats down the list. The first successful response is returned. If every gateway fails, the API answers 502; the per-gateway failure reasons are in the routing history (`/history` page).
 
 Summarization never blocks failover: if it fails, the heuristic summary is used.
+
+### Fallback models
+
+Each gateway is tried with its primary `modelId` first, then with each of its `fallbackModelIds` in order, and only then the next gateway: G1 primary, G1 fallback 1, G1 fallback 2, then G2 primary. Every (gateway, model) pair is one attempt in the routing history (`attempts[].modelId`, `null` for entries recorded before models were tracked and for gateways no provider handles). What a failure means:
+
+| Failure | Next step |
+| --- | --- |
+| HTTP 403, 404, 429, 529, or a 400 whose body mentions `model` (any case, e.g. `unknown model`) | Model-level: the same gateway's next model; after its last model, the next gateway. |
+| HTTP 401, a network error, a timeout, another 5xx, a stream that dies mid-reply, anything else | Gateway-level: the gateway's remaining models are skipped. |
+| Any other HTTP 400, or 413 | The request's own fault: the relay returns it to the client unchanged (prompt routing moves on to the next gateway, as before). |
+
+Prompt routing sees only the provider's error message, not the response body, so its 400s are classified by that message. A model-level failure on a model that is not the gateway's last one is not reported to [gateway health](#gateway-health); a failure on the last model (whatever its kind), a gateway-level failure and every success are reported as usual. In the relay, a mid-stream takeover can move between models of one gateway too.
 
 ## Use with Claude Code
 
@@ -327,8 +341,8 @@ PowerShell: `$env:ANTHROPIC_BASE_URL = "http://<gateway-host>:<web port>"` and `
 
 How a call is relayed:
 
-- Claude Code sends the whole conversation (tool calls and results included) on every turn. The gateway forwards the request body unchanged to the active Anthropic gateways (`anthropic-subscription` and `anthropic-api-key`, mixed freely; see [Active gateways](#active-gateways)) in priority order, except that `model` becomes the gateway's configured model and, when the request sets no `output_config.effort`, the gateway's effort level is added. Each gateway authenticates with its own credential (subscription OAuth token or Anthropic API key); the client's key is never forwarded. `anthropic-version` and `anthropic-beta` are passed through (the OAuth beta is added for subscription gateways and removed for API-key gateways).
-- **Failover before the reply starts**: on a network error, a timeout (`MessagesRelay__FirstEventTimeoutSeconds` for streamed calls, `MessagesRelay__CompleteReplyTimeoutSeconds` for non-streamed ones) or HTTP 401, 403, 404, 408, 409, 429, 5xx or 529, the same request goes to the next gateway. HTTP 400 and 413 describe the request itself and are returned to the client unchanged.
+- Claude Code sends the whole conversation (tool calls and results included) on every turn. The gateway forwards the request body unchanged to the active Anthropic gateways (`anthropic-subscription` and `anthropic-api-key`, mixed freely; see [Active gateways](#active-gateways)) in priority order, except that `model` becomes the model of the attempt (the gateway's primary model, then its [fallback models](#fallback-models)) and, when the request sets no `output_config.effort`, the gateway's effort level is added. Each gateway authenticates with its own credential (subscription OAuth token or Anthropic API key); the client's key is never forwarded. `anthropic-version` and `anthropic-beta` are passed through (the OAuth beta is added for subscription gateways and removed for API-key gateways).
+- **Failover before the reply starts**: on a network error, a timeout (`MessagesRelay__FirstEventTimeoutSeconds` for streamed calls, `MessagesRelay__CompleteReplyTimeoutSeconds` for non-streamed ones) or HTTP 401, 403, 404, 408, 409, 429, 5xx or 529, the same request goes to the next gateway; HTTP 403, 404, 429, 529 and a 400 mentioning the model first go to the same gateway's next fallback model, if it has one. Other HTTP 400s and 413 describe the request itself and are returned to the client unchanged.
 - **Mid-stream takeover**: if a gateway dies while streaming (connection lost, an upstream `error` event, no event for `MessagesRelay__StreamIdleTimeoutSeconds`), the client's stream stays open and the next gateway continues the same reply. It receives the conversation plus the content already delivered and an instruction to continue where it stopped; the client sees one message with one `message_start` and one `message_stop`, and text interrupted mid-sentence continues in the same block. If the gateway had already sent its final `message_delta` (only `message_stop` was missing), the reply is complete and is ended right there with that gateway's stop reason. If a tool call had already been delivered, the message is ended right there with `stop_reason: "tool_use"` (Claude Code runs the tool and sends the next turn normally).
 - **Retry rounds**: when every gateway failed, the relay waits and tries them all again (see [Retry rounds](#retry-rounds)) instead of giving up.
 - Errors produced by the gateway itself use Anthropic's error shape: 503 `api_error` when no active Anthropic gateway exists (the message says how many Anthropic gateways are disabled, if any), 529 `overloaded_error` (naming each gateway and why it failed) when the retry rounds run out. If every gateway fails after the stream started, the stream ends with an `error` event.
@@ -366,8 +380,8 @@ Event kinds:
 | `kind` | When |
 | --- | --- |
 | `request-started` | A `/v1/messages` call arrived (with `model` and `promptPreview`). |
-| `attempt-failed` | One gateway failed (`detail` is the reason). |
-| `gateway-switched` | The relay moved to the next gateway before the reply started (`detail` `from -> to`). |
+| `attempt-failed` | One gateway failed (`detail` is the reason, `model` the model it was asked for). |
+| `gateway-switched` | The relay moved to the next gateway before the reply started (`detail` `from -> to`, `model` the new attempt's model). Moving to a gateway's next fallback model records no switch: the `attempt-failed` event and the `model` of the following events show it. |
 | `takeover` | A gateway died mid-reply and the next one continues it (`detail` says after how many content blocks). |
 | `retry-wait` | A round failed and the relay waits before the next one. |
 | `request-completed` | The reply finished (`gatewayName`, `inputTokens`, `outputTokens`, stop reason and duration in `detail`). |

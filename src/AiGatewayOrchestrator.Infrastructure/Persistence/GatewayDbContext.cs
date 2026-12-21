@@ -111,6 +111,8 @@ public sealed class GatewayDbContext(DbContextOptions<GatewayDbContext> options)
         entity.Property(e => e.Name).HasMaxLength(GatewayConfiguration.MaxNameLength).IsRequired();
         entity.Property(e => e.ProviderType).HasMaxLength(GatewayConfiguration.MaxProviderTypeLength).IsRequired();
         entity.Property(e => e.ModelId).HasMaxLength(GatewayConfiguration.MaxModelIdLength).IsRequired();
+        // A primitive collection: text[] on PostgreSQL. Existing rows get an empty array from the migration.
+        entity.PrimitiveCollection(e => e.FallbackModelIds).IsRequired();
         entity.Property(e => e.EffortLevel).HasMaxLength(32).IsRequired();
         entity.Property(e => e.CredentialsJson).IsRequired();
         // Existing rows become enabled. The sentinel is true so EF sends an explicit false on

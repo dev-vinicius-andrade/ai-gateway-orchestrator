@@ -6,6 +6,10 @@ public sealed class CreateGatewayConfigurationRequest
     public string ProviderType { get; set; } = "";
     public int Priority { get; set; }
     public string ModelId { get; set; } = "";
+
+    /// <summary>Models tried in order on this gateway after <see cref="ModelId"/> failed with a
+    /// model-specific error; omitted or null means none.</summary>
+    public List<string>? FallbackModelIds { get; set; }
     public string EffortLevel { get; set; } = "medium";
     public bool UltraMode { get; set; }
 

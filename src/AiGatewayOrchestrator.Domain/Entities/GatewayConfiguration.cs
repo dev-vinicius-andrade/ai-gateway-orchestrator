@@ -10,11 +10,26 @@ public sealed class GatewayConfiguration
     public const int MaxProviderTypeLength = 128;
     public const int MaxModelIdLength = 256;
 
+    /// <summary>The most fallback models one gateway may list.</summary>
+    public const int MaxFallbackModels = 10;
+
+    private const string FallbackModelIdsField = "fallbackModelIds";
+
     public Guid Id { get; }
     public string Name { get; private set; }
     public string ProviderType { get; private set; }
     public Priority Priority { get; private set; }
+    /// <summary>The primary model: always tried first.</summary>
     public string ModelId { get; private set; }
+
+    /// <summary>
+    /// Models tried in this order, on the same gateway, after <see cref="ModelId"/> failed with a
+    /// model-specific error; may be empty. Trimmed, unique (ignoring case) and never the primary model.
+    /// </summary>
+    public IReadOnlyList<string> FallbackModelIds { get; private set; }
+
+    /// <summary>Every model of the gateway in the order they are tried: the primary first, then the fallbacks.</summary>
+    public IReadOnlyList<string> Models => [ModelId, .. FallbackModelIds];
     public EffortLevel EffortLevel { get; private set; }
     public bool UltraMode { get; private set; }
 
@@ -30,6 +45,7 @@ public sealed class GatewayConfiguration
         string providerType,
         Priority priority,
         string modelId,
+        IReadOnlyList<string> fallbackModelIds,
         EffortLevel effortLevel,
         bool ultraMode,
         bool enabled,
@@ -42,6 +58,7 @@ public sealed class GatewayConfiguration
         ProviderType = providerType;
         Priority = priority;
         ModelId = modelId;
+        FallbackModelIds = fallbackModelIds;
         EffortLevel = effortLevel;
         UltraMode = ultraMode;
         Enabled = enabled;
@@ -58,18 +75,21 @@ public sealed class GatewayConfiguration
         EffortLevel effortLevel,
         bool ultraMode,
         IReadOnlyDictionary<string, string> credentials,
-        bool enabled = true)
+        bool enabled = true,
+        IEnumerable<string>? fallbackModelIds = null)
     {
         ArgumentNullException.ThrowIfNull(credentials);
 
         var now = DateTimeOffset.UtcNow;
+        var primaryModelId = RequireText(modelId, "modelId", MaxModelIdLength);
 
         return new GatewayConfiguration(
             Guid.CreateVersion7(),
             RequireText(name, "name", MaxNameLength),
             RequireText(providerType, "providerType", MaxProviderTypeLength),
             priority,
-            RequireText(modelId, "modelId", MaxModelIdLength),
+            primaryModelId,
+            RequireFallbackModels(fallbackModelIds ?? [], primaryModelId),
             effortLevel,
             ultraMode,
             enabled,
@@ -89,8 +109,9 @@ public sealed class GatewayConfiguration
         IReadOnlyDictionary<string, string> credentials,
         DateTimeOffset createdAt,
         DateTimeOffset updatedAt,
-        bool enabled = true) =>
-        new(id, name, providerType, priority, modelId, effortLevel, ultraMode, enabled, credentials, createdAt, updatedAt);
+        bool enabled = true,
+        IEnumerable<string>? fallbackModelIds = null) =>
+        new(id, name, providerType, priority, modelId, [.. fallbackModelIds ?? []], effortLevel, ultraMode, enabled, credentials, createdAt, updatedAt);
 
     public void UpdatePriority(Priority priority)
     {
@@ -104,9 +125,33 @@ public sealed class GatewayConfiguration
         UpdatedAt = DateTimeOffset.UtcNow;
     }
 
+    /// <summary>
+    /// Changes the primary model. A model that is already one of the fallbacks is refused: change
+    /// both at once with <see cref="ChangeModels"/> to promote a fallback to primary.
+    /// </summary>
     public void UpdateModel(string modelId)
     {
-        ModelId = RequireText(modelId, "modelId", MaxModelIdLength);
+        var primaryModelId = RequireText(modelId, "modelId", MaxModelIdLength);
+        EnsureNotAFallback(primaryModelId, FallbackModelIds);
+        ModelId = primaryModelId;
+        UpdatedAt = DateTimeOffset.UtcNow;
+    }
+
+    /// <summary>Replaces the ordered fallback models (an empty list clears them), validated against the current primary model.</summary>
+    public void UpdateFallbackModels(IEnumerable<string> fallbackModelIds)
+    {
+        ArgumentNullException.ThrowIfNull(fallbackModelIds);
+        FallbackModelIds = RequireFallbackModels(fallbackModelIds, ModelId);
+        UpdatedAt = DateTimeOffset.UtcNow;
+    }
+
+    /// <summary>Changes the primary model and the fallbacks together, validating the fallbacks against the new primary.</summary>
+    public void ChangeModels(string modelId, IEnumerable<string> fallbackModelIds)
+    {
+        ArgumentNullException.ThrowIfNull(fallbackModelIds);
+        var primaryModelId = RequireText(modelId, "modelId", MaxModelIdLength);
+        FallbackModelIds = RequireFallbackModels(fallbackModelIds, primaryModelId);
+        ModelId = primaryModelId;
         UpdatedAt = DateTimeOffset.UtcNow;
     }
 
@@ -182,6 +227,40 @@ public sealed class GatewayConfiguration
     }
 
     private static bool HasText(string? value) => !string.IsNullOrWhiteSpace(value);
+
+    private static IReadOnlyList<string> RequireFallbackModels(IEnumerable<string> fallbackModelIds, string primaryModelId)
+    {
+        var fallbacks = fallbackModelIds.Select(RequireFallbackModel).ToList();
+        EnsureAtMostMaxFallbacks(fallbacks);
+        EnsureNoDuplicate(fallbacks);
+        EnsureNotAFallback(primaryModelId, fallbacks);
+        return fallbacks.AsReadOnly();
+    }
+
+    private static string RequireFallbackModel(string? modelId) =>
+        RequireText(modelId?.Trim(), FallbackModelIdsField, MaxModelIdLength);
+
+    private static void EnsureAtMostMaxFallbacks(IReadOnlyList<string> fallbacks)
+    {
+        if (fallbacks.Count > MaxFallbackModels)
+            throw InvalidGatewayConfigurationException.TooManyFallbackModels(MaxFallbackModels);
+    }
+
+    private static void EnsureNoDuplicate(IReadOnlyList<string> fallbacks)
+    {
+        var duplicate = fallbacks
+            .GroupBy(modelId => modelId, StringComparer.OrdinalIgnoreCase)
+            .FirstOrDefault(group => group.Count() > 1);
+        if (duplicate is not null)
+            throw InvalidGatewayConfigurationException.DuplicateFallbackModel(duplicate.Key);
+    }
+
+    private static void EnsureNotAFallback(string primaryModelId, IReadOnlyList<string> fallbacks)
+    {
+        var primary = primaryModelId.Trim();
+        if (fallbacks.Any(fallback => string.Equals(fallback, primary, StringComparison.OrdinalIgnoreCase)))
+            throw InvalidGatewayConfigurationException.FallbackRepeatsPrimaryModel(primary);
+    }
 
     private static string RequireText(string? value, string field, int maxLength)
     {
