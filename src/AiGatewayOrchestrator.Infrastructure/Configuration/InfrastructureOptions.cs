@@ -44,7 +44,7 @@ public sealed class GatewayCompatibilityOptions
 
     /// <summary>Deadline of each compatibility check (POST
     /// /api/gateway-configurations/{id}/compatibility); the checks run one after another.</summary>
-    public TimeSpan CheckTimeout { get; set; } = TimeSpan.FromSeconds(30);
+    public TimeSpan CheckTimeout { get; set; } = TimeSpan.FromSeconds(90);
 
     /// <summary>Test <c>anthropic-subscription</c> gateways by running the official Claude Code
     /// CLI with the stored token, when it is installed (Anthropic refuses hand-made requests
