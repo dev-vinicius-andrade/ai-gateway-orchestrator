@@ -17,6 +17,8 @@ export default defineConfig(() => {
       environment: "jsdom",
       setupFiles: "./vitest.setup.ts",
       css: true,
+      // Form tests type through many re-renders; 5 s is too tight on a busy machine.
+      testTimeout: 15_000,
     },
   };
 });

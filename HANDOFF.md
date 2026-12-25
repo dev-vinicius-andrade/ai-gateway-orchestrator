@@ -14,6 +14,9 @@ strict in `web/`. Deployed via Docker Compose (postgres + api + web/nginx).
 
 ## What was done (recent history, newest first)
 
+- Token usage per gateway (`GET /api/usage`, History page), per-gateway model mappings
+  (e.g. `haiku` to a cheap model), fallback models, restart policy and WSL autostart unit,
+  PostgreSQL bound to localhost, Docker images built in CI, vitest 4 / jsdom 27.
 - Production readiness — `docker-compose.prod.yml` (Production env, required DB password,
   no PostgreSQL/API host ports, restart policy), `.env.example`, trusted-proxy
   `X-Forwarded-For` for the login rate limit, `scripts/backup.sh` / `scripts/restore.sh`.
@@ -78,8 +81,8 @@ Resolved since the previous handoff:
   requests; decided not to imitate Claude Code in test requests (verdict
   `claude-code-only`).
 - **`.env.example`**: created.
-- **Test counts** (2026-12-21): backend 1171 (Domain 187, Infrastructure 294,
-  Application 457, Api 233), web 551 — all passing. The sandbox `.gitmodules` build
+- **Test counts** (2026-12-25): backend 1331 (Domain 226, Infrastructure 323,
+  Application 530, Api 252), web 595 — all passing. The sandbox `.gitmodules` build
   error from the previous handoff is an environment problem, not code. On this machine
   run `dotnet` from outside the repo folder (global.json pins an SDK that is not
   installed): `dotnet test <abs path>/AiGatewayOrchestrator.slnx`.
