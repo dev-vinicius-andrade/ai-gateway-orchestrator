@@ -4,6 +4,7 @@ using AiGatewayOrchestrator.Application.Interfaces;
 using AiGatewayOrchestrator.Application.Models;
 using AiGatewayOrchestrator.Application.Services;
 using AiGatewayOrchestrator.Application.Tests.Services.Health;
+using AiGatewayOrchestrator.Application.Tests.Services.Usage;
 using AiGatewayOrchestrator.Domain.Entities;
 using AiGatewayOrchestrator.Domain.Interfaces;
 using AiGatewayOrchestrator.Domain.Records;
@@ -30,6 +31,7 @@ public sealed class AnthropicMessagesRelayModelMappingsTests
     private readonly MessagesRelayOptions _options = new() { FirstEventTimeoutSeconds = 5, StreamIdleTimeoutSeconds = 5, RetryDelays = "" };
     private readonly InMemoryGatewayHealthRepository _health = new();
     private readonly RecordingEventRecorder _events = new();
+    private readonly RecordingUsageRecorder _usage = new();
     private readonly AutoAdvancingTimeProvider _clock = new(new DateTimeOffset(2026, 12, 25, 12, 0, 0, TimeSpan.Zero));
 
     private readonly GatewayConfiguration _primary = CreateGateway("Primary", 1, "model-a", ["model-b"], new ModelMapping("haiku", "small-1"));
@@ -69,6 +71,7 @@ public sealed class AnthropicMessagesRelayModelMappingsTests
             TestProviderTypePolicies.Create(null),
             _upstream,
             _historyStore,
+            _usage,
             TestHealthTrackers.Create(_health, _repository, _events, _clock),
             _events,
             Options.Create(_options),
@@ -115,6 +118,7 @@ public sealed class AnthropicMessagesRelayModelMappingsTests
         Assert.Equal(["Primary/small-1"], _upstream.SentModels);
         Assert.False(_upstream.Requests[0].AddDefaultEffort);
         Assert.Equal("small-1", Entry.ModelUsed);
+        Assert.StartsWith("Primary/small-1 x1 ", Assert.Single(_usage.Lines));
         Assert.Equal(["small-1"], Entry.Attempts.Select(attempt => attempt.ModelId));
         Assert.Equal(HaikuRequest, Assert.Single(_events.OfKind(RelayEventKinds.RequestStarted)).Model);
         Assert.Equal("small-1", Assert.Single(_events.OfKind(RelayEventKinds.RequestCompleted)).Model);
