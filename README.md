@@ -63,6 +63,21 @@ POSTGRES_HOST_PORT=15432 API_HOST_PORT=18080 WEB_HOST_PORT=13000 podman-compose 
 
 The UI is then at http://localhost:13000. nginx reads the container DNS resolver from `/etc/resolv.conf` at start, so the `/api` proxy works under both Docker and Podman.
 
+### Start with WSL
+
+Nothing starts Podman containers after WSL restarts. With systemd enabled in WSL and the stack already created by root (rootful Podman), install a boot unit from the repository root:
+
+```sh
+sudo scripts/install-wsl-autostart.sh              # project aigw; pass another name as an argument
+sudo scripts/install-wsl-autostart.sh --uninstall  # remove it again
+```
+
+`aigw.service` starts only this project's existing containers: PostgreSQL first, then the API and the web UI once the database accepts connections. It never creates or recreates containers, and stopping the unit does not stop them. Containers you stopped by hand before the restart are started too. Its log is in `journalctl -u aigw.service`. Do not enable `podman-restart.service` for this: it starts every container on the machine that has a restart policy.
+
+Windows does not start WSL by itself: the gateway comes up when something first opens the distribution, such as a terminal or a scheduled task at logon that runs `wsl -d <distro> true`.
+
+The compose file sets `restart: unless-stopped`, so a crashed container restarts on its own. Containers created before that setting was added get it when `podman-compose up` recreates them.
+
 Named volumes: `pgdata` (database) and `dpkeys` (Data Protection key ring, which is needed to decrypt stored credentials). Do not delete `dpkeys` unless you are prepared to enter every gateway credential again.
 
 ## Production and backups

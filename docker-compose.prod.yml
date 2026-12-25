@@ -7,24 +7,18 @@
 # - PostgreSQL and the API publish no host port: browsers and Claude Code reach the gateway
 #   through the web container (nginx), which proxies /api and /v1; scripts/backup.sh and
 #   scripts/restore.sh reach them with "compose exec";
-# - the database password must come from .env (no development default);
-# - every container restarts after a crash or a reboot.
+# - the database password must come from .env (no development default).
 # Put a TLS reverse proxy (Caddy, Traefik, nginx) in front of the web port before exposing
 # the gateway beyond your LAN: the session cookie and API keys travel in plain HTTP otherwise.
 
 services:
   postgres:
-    restart: unless-stopped
     environment:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env (see .env.example)}
     ports: !reset []
 
   api:
-    restart: unless-stopped
     ports: !reset []
     environment:
       ASPNETCORE_ENVIRONMENT: Production
       ConnectionStrings__GatewayDb: "Host=postgres;Port=5432;Database=aigateway;Username=aigateway;Password=${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env (see .env.example)}"
-
-  web:
-    restart: unless-stopped

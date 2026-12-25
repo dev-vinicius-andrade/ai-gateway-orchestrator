@@ -1,6 +1,7 @@
 services:
   postgres:
     image: postgres:16-alpine
+    restart: unless-stopped
     environment:
       POSTGRES_DB: aigateway
       POSTGRES_USER: aigateway
@@ -19,6 +20,7 @@ services:
     build:
       context: .
       dockerfile: src/AiGatewayOrchestrator.Api/Dockerfile
+    restart: unless-stopped
     ports:
       - "${API_BIND_ADDRESS:-0.0.0.0}:${API_HOST_PORT:-8080}:8080"
     environment:
@@ -63,6 +65,7 @@ services:
 
   web:
     build: ./web
+    restart: unless-stopped
     ports:
       - "${WEB_HOST_PORT:-3000}:80"
     depends_on:
