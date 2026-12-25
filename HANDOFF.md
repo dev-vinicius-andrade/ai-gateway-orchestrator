@@ -67,7 +67,7 @@ strict in `web/`. Deployed via Docker Compose (postgres + api + web/nginx).
   (confirm the token lifetime first).
 - **Single API instance only**: gateway health locks are per process.
 - Dropped / low value at home scale: batch reorder endpoint, load testing.
-- Polish: unused `ModelSelector` component and tests, no warning when leaving the Keys
+- Polish: no warning when leaving the Keys
   page while a new key is shown, `/impeccable` pass.
 
 Resolved since the previous handoff:
