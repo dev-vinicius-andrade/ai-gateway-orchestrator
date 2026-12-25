@@ -19,7 +19,8 @@ namespace AiGatewayOrchestrator.Application.Services;
 /// outcome is reported to the gateway health tracker, except refused requests and model-level
 /// failures on a model that is not the gateway's last one. Every routing that reaches the gateways (served or all failed) is
 /// recorded in the routing history; recording failures are logged and never change the
-/// outcome. Nothing is recorded when no gateway is available or the caller cancelled.
+/// outcome. Nothing is recorded when no gateway is available or the caller cancelled. The
+/// tokens each attempt reported go to the usage recorder as soon as the attempt ends.
 /// </summary>
 public sealed class RoutingEngine(
     IGatewayConfigurationRepository configurationRepository,
@@ -27,6 +28,7 @@ public sealed class RoutingEngine(
     IProviderTypePolicy providerTypePolicy,
     IContextSummarizer contextSummarizer,
     IRoutingHistoryStore historyStore,
+    IGatewayUsageRecorder usageRecorder,
     IGatewayHealthTracker healthTracker,
     TimeProvider timeProvider,
     ILogger<RoutingEngine> logger) : IRoutingEngine
@@ -85,6 +87,7 @@ public sealed class RoutingEngine(
     {
         var attempts = new List<RoutingAttempt>();
         var failures = new List<string>();
+        var usage = TokenUsage.None;
         var currentPrompt = prompt;
 
         foreach (var config in configurations)
@@ -92,15 +95,16 @@ public sealed class RoutingEngine(
             var gateway = await TryGatewayModelsAsync(config, firstOrder: attempts.Count + 1, currentPrompt, call, cancellationToken);
             attempts.AddRange(gateway.Attempts);
             failures.AddRange(gateway.Failures);
+            usage = usage.Plus(gateway.Usage);
 
             if (gateway.Response is not null)
-                return new RoutingRun(gateway.Response, config, attempts, failures);
+                return new RoutingRun(gateway.Response, config, attempts, failures, usage);
 
             if (gateway.FailedOver)
                 currentPrompt = await BuildFallbackPromptAsync(currentPrompt, config.ProviderType, cancellationToken);
         }
 
-        return new RoutingRun(Response: null, ServedBy: null, attempts, failures);
+        return new RoutingRun(Response: null, ServedBy: null, attempts, failures, usage);
     }
 
     // The gateway's models in order, until one serves the prompt or a failure is not about the model.
@@ -119,6 +123,7 @@ public sealed class RoutingEngine(
         {
             var outcome = await TrySingleModelAsync(provider, candidate, firstOrder + outcomes.Count, prompt, cancellationToken);
             outcomes.Add(outcome);
+            usageRecorder.RecordAttempt(config, candidate.ModelId, outcome.Usage, served: outcome.Response is not null);
             await ReportHealthAsync(candidate, outcome, call, cancellationToken);
             if (!outcome.MovesToNextModel)
                 break;
@@ -227,12 +232,13 @@ public sealed class RoutingEngine(
         GatewayResponse? Response,
         GatewayConfiguration? ServedBy,
         IReadOnlyList<RoutingAttempt> Attempts,
-        IReadOnlyList<string> Failures)
+        IReadOnlyList<string> Failures,
+        TokenUsage Usage)
     {
         public RoutingHistoryEntry ToHistoryEntry(DateTimeOffset occurredAt, TimeSpan duration) =>
             (Response, ServedBy) is ({ } response, { } servedBy)
-                ? RoutingHistoryEntry.Served(occurredAt, duration, Attempts, servedBy, response)
-                : RoutingHistoryEntry.Failed(occurredAt, duration, Attempts);
+                ? RoutingHistoryEntry.Served(occurredAt, duration, Attempts, servedBy, response, usage: Usage)
+                : RoutingHistoryEntry.Failed(occurredAt, duration, Attempts, usage: Usage);
 
         public RoutingResult? ToResult(Guid? historyEntryId) =>
             (Response, ServedBy) is ({ } response, { } servedBy)
@@ -252,6 +258,9 @@ public sealed class RoutingEngine(
         FailoverStep? Step = null)
     {
         public bool MovesToNextModel => Step is FailoverStep.NextModel;
+
+        /// <summary>Tokens the provider reported for this attempt, also when it failed with an empty reply.</summary>
+        public TokenUsage Usage => Response?.Usage ?? (Failure as GatewayProviderException)?.Usage ?? TokenUsage.None;
 
         public static ProviderOutcome Served(int order, GatewayModelCandidate candidate, GatewayResponse response) =>
             new(RoutingAttempt.Success(order, candidate.Gateway, candidate.ModelId), response, FailoverReason: null);
@@ -283,7 +292,8 @@ public sealed class RoutingEngine(
         IReadOnlyList<RoutingAttempt> Attempts,
         IReadOnlyList<string> Failures,
         GatewayResponse? Response,
-        bool FailedOver)
+        bool FailedOver,
+        TokenUsage Usage)
     {
         public static GatewayOutcome From(IReadOnlyList<ProviderOutcome> outcomes)
         {
@@ -292,7 +302,8 @@ public sealed class RoutingEngine(
                 [.. outcomes.Select(outcome => outcome.Attempt)],
                 [.. outcomes.Select(outcome => outcome.FailoverReason).OfType<string>()],
                 last.Response,
-                FailedOver: last.Response is null && last.FailoverReason is not null);
+                FailedOver: last.Response is null && last.FailoverReason is not null,
+                outcomes.Aggregate(TokenUsage.None, (total, outcome) => total.Plus(outcome.Usage)));
         }
     }
 }

@@ -364,4 +364,27 @@ public sealed class AnthropicSubscriptionProviderTests
             HttpRequestMessage request, CancellationToken cancellationToken) =>
             Task.FromException<HttpResponseMessage>(new TaskCanceledException("timeout"));
     }
+
+    [Theory]
+    [InlineData("""{"input_tokens":3,"cache_read_input_tokens":500,"cache_creation_input_tokens":20,"output_tokens":42}""", 3, 500, 20)]
+    [InlineData("""{"output_tokens":42}""", null, null, null)]
+    [InlineData("""{"input_tokens":"3","cache_read_input_tokens":null,"cache_creation_input_tokens":-1,"output_tokens":42}""", null, null, null)]
+    public async Task SendPromptAsync_ReadsTheReportedUsage(string usage, int? input, int? cacheRead, int? cacheWrite)
+    {
+        _handler.NextResponse = JsonBody("{\"content\":[{\"type\":\"text\",\"text\":\"hi\"}],\"usage\":" + usage + "}");
+
+        var response = await _provider.SendPromptAsync(CreatePrompt(TokenCredentials()));
+
+        Assert.Equal(new TokenUsage(input, cacheRead, cacheWrite, 42), response.Usage);
+    }
+
+    [Fact]
+    public async Task SendPromptAsync_NoTextContent_FailureCarriesTheReportedUsage()
+    {
+        _handler.NextResponse = JsonBody("""{"content":[{"type":"thinking"}],"usage":{"input_tokens":5,"output_tokens":8192}}""");
+
+        var exception = await Assert.ThrowsAsync<ProviderRequestException>(() => _provider.SendPromptAsync(CreatePrompt(TokenCredentials())));
+
+        Assert.Equal(new TokenUsage(5, null, null, 8192), exception.Usage);
+    }
 }

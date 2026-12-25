@@ -162,14 +162,15 @@ internal sealed class ApiKeyGatewayProvider(
 
     private static GatewayResponse ToGatewayResponse(ChatCompletionsResponse? payload, string modelId)
     {
+        var usage = payload?.Usage?.ToTokenUsage() ?? TokenUsage.None;
         var content = payload?.Choices?.FirstOrDefault()?.Message?.Content
-            ?? throw new ProviderRequestException("API key gateway returned no completion content");
+            ?? throw new ProviderRequestException("API key gateway returned no completion content") { Usage = usage };
 
         // A blank reply is a failure so the routing engine fails over to the next gateway.
         if (string.IsNullOrWhiteSpace(content))
-            throw new ProviderRequestException($"{GatewayName} returned empty content");
+            throw new ProviderRequestException($"{GatewayName} returned empty content") { Usage = usage };
 
-        return new GatewayResponse(content, payload.Model ?? modelId, payload.Usage?.CompletionTokens ?? 0);
+        return new GatewayResponse(content, payload.Model ?? modelId, payload.Usage?.CompletionTokens ?? 0) { Usage = usage };
     }
 
     private static IReadOnlyList<ModelInfo> ToModelInfos(ModelsResponse? payload) =>
@@ -192,8 +193,6 @@ internal sealed class ApiKeyGatewayProvider(
         ChatCompletionsUsage? Usage);
 
     private sealed record ChatCompletionsChoice(ChatCompletionsMessage? Message);
-
-    private sealed record ChatCompletionsUsage([property: JsonPropertyName("completion_tokens")] int? CompletionTokens);
 
     private sealed record ModelsResponse(IReadOnlyList<ModelsListItem>? Data);
 

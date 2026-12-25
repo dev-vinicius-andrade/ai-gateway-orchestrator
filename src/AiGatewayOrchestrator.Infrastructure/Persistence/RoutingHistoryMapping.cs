@@ -20,6 +20,9 @@ internal static class RoutingHistoryMapping
             ServedByGatewayName = entry.ServedByGatewayName,
             ModelUsed = entry.ModelUsed,
             TokensUsed = entry.TokensUsed,
+            InputTokens = entry.InputTokens,
+            CacheReadTokens = entry.CacheReadTokens,
+            CacheWriteTokens = entry.CacheWriteTokens,
             DurationMs = entry.DurationMs,
             AttemptsJson = JsonSerializer.Serialize(entry.Attempts.Select(ToStored).ToList()),
         };
@@ -34,7 +37,10 @@ internal static class RoutingHistoryMapping
             entity.ModelUsed,
             entity.TokensUsed,
             entity.DurationMs,
-            ReadAttempts(entity.AttemptsJson));
+            ReadAttempts(entity.AttemptsJson),
+            entity.InputTokens,
+            entity.CacheReadTokens,
+            entity.CacheWriteTokens);
 
     private static IReadOnlyList<RoutingAttempt> ReadAttempts(string json) =>
         (JsonSerializer.Deserialize<List<StoredAttempt>>(json) ?? [])

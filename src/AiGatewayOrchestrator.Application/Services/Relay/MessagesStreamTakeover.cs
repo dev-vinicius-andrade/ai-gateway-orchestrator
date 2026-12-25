@@ -1,6 +1,7 @@
 using System.Text.Json.Nodes;
 using AiGatewayOrchestrator.Application.Exceptions;
 using AiGatewayOrchestrator.Application.Models;
+using AiGatewayOrchestrator.Domain.Records;
 
 namespace AiGatewayOrchestrator.Application.Services.Relay;
 
@@ -26,6 +27,7 @@ internal sealed class MessagesStreamTakeover
     private bool _awaitingFirstBlock;
     private ServerSentEvent? _heldMessageDelta;
     private string? _heldStopReason;
+    private TokenUsage _previousAttemptsUsage = TokenUsage.None;
 
     /// <summary>True once <c>message_start</c> went to the client (the response is committed).</summary>
     public bool Committed { get; private set; }
@@ -33,11 +35,16 @@ internal sealed class MessagesStreamTakeover
     /// <summary>True once the client received <c>message_stop</c>.</summary>
     public bool Completed { get; private set; }
 
-    /// <summary>Sum of <c>usage.output_tokens</c> over every <c>message_delta</c> seen.</summary>
-    public int OutputTokens { get; private set; }
+    /// <summary>
+    /// Tokens the current gateway reported so far, reset by <see cref="BeginAttempt"/>.
+    /// <c>message_start</c> (forwarded or not) carries the input and cache counts;
+    /// <c>message_delta</c> carries the cumulative output and may repeat or correct them (some
+    /// services send zeros first), so the larger value of each count is kept.
+    /// </summary>
+    public TokenUsage AttemptUsage { get; private set; } = TokenUsage.None;
 
-    /// <summary>Sum of <c>message.usage.input_tokens</c> over every gateway's <c>message_start</c> (forwarded or not).</summary>
-    public int InputTokens { get; private set; }
+    /// <summary>Output tokens of every gateway of the reply, from their <c>message_delta</c> events.</summary>
+    public int OutputTokens => _previousAttemptsUsage.Plus(AttemptUsage).OutputTokens ?? 0;
 
     /// <summary>The stop reason the client received; null until the message is completed.</summary>
     public string? StopReason { get; private set; }
@@ -67,6 +74,8 @@ internal sealed class MessagesStreamTakeover
         _awaitingFirstBlock = true;
         _heldMessageDelta = null;
         _heldStopReason = null;
+        _previousAttemptsUsage = _previousAttemptsUsage.Plus(AttemptUsage);
+        AttemptUsage = TokenUsage.None;
     }
 
     /// <summary>
@@ -138,7 +147,8 @@ internal sealed class MessagesStreamTakeover
     private IReadOnlyList<ServerSentEvent> OnMessageStart(ServerSentEvent upstreamEvent, JsonObject data)
     {
         var usage = (data["message"] as JsonObject)?["usage"] as JsonObject;
-        InputTokens += RelayJson.GetInt(usage, "input_tokens") ?? 0;
+        // The output count of a message_start is a placeholder: only message_delta reports it.
+        AttemptUsage = AttemptUsage.Max(RelayJson.GetTokenUsage(usage) with { OutputTokens = null });
         if (Committed)
             return [];
 
@@ -247,7 +257,7 @@ internal sealed class MessagesStreamTakeover
     private IReadOnlyList<ServerSentEvent> OnMessageDelta(ServerSentEvent upstreamEvent, JsonObject data)
     {
         EnsureCommitted();
-        OutputTokens += RelayJson.GetInt(data["usage"] as JsonObject, "output_tokens") ?? 0;
+        AttemptUsage = AttemptUsage.Max(RelayJson.GetTokenUsage(data["usage"] as JsonObject));
         _heldMessageDelta = upstreamEvent;
         _heldStopReason = RelayJson.GetString(data["delta"] as JsonObject, "stop_reason");
         return [];

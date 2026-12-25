@@ -19,7 +19,7 @@ public sealed class RoutingHistoryEndpointTests
     private const string SecondSecret = "second-api-key-secret";
 
     private static readonly string[] EntryProperties =
-        ["id", "occurredAt", "outcome", "servedByGatewayId", "servedByGatewayName", "modelUsed", "tokensUsed", "durationMs", "attempts"];
+        ["id", "occurredAt", "outcome", "servedByGatewayId", "servedByGatewayName", "modelUsed", "tokensUsed", "inputTokens", "cacheReadTokens", "cacheWriteTokens", "durationMs", "attempts"];
 
     private static readonly string[] AttemptProperties =
         ["order", "gatewayId", "gatewayName", "providerType", "succeeded", "failureMessage", "modelId"];
@@ -51,7 +51,8 @@ public sealed class RoutingHistoryEndpointTests
         var served = new RoutingHistoryEntry(
             Guid.NewGuid(), BaseTime.AddMinutes(1), RoutingOutcome.Succeeded, gatewayB, "Gateway B", "gpt-4o", 42, 1500,
             [new RoutingAttempt(1, gatewayA, "Gateway A", "anthropic-subscription", false, "HTTP 529: overloaded"),
-             new RoutingAttempt(2, gatewayB, "Gateway B", "api-key", true, null, "gpt-4o")]);
+             new RoutingAttempt(2, gatewayB, "Gateway B", "api-key", true, null, "gpt-4o")],
+            InputTokens: 7, CacheReadTokens: 900, CacheWriteTokens: 0);
         var failed = new RoutingHistoryEntry(
             Guid.NewGuid(), BaseTime, RoutingOutcome.Failed, null, null, null, null, 30,
             [new RoutingAttempt(1, gatewayA, "Gateway A", "anthropic-subscription", false, "timed out")]);
@@ -76,6 +77,9 @@ public sealed class RoutingHistoryEndpointTests
         Assert.Equal("Gateway B", first.GetProperty("servedByGatewayName").GetString());
         Assert.Equal("gpt-4o", first.GetProperty("modelUsed").GetString());
         Assert.Equal(42, first.GetProperty("tokensUsed").GetInt32());
+        Assert.Equal(7, first.GetProperty("inputTokens").GetInt32());
+        Assert.Equal(900, first.GetProperty("cacheReadTokens").GetInt32());
+        Assert.Equal(0, first.GetProperty("cacheWriteTokens").GetInt32());
         Assert.Equal(1500, first.GetProperty("durationMs").GetInt64());
         var attempts = first.GetProperty("attempts").EnumerateArray().ToList();
         Assert.All(attempts, attempt => Assert.Equal(AttemptProperties, PropertyNames(attempt)));
@@ -98,6 +102,9 @@ public sealed class RoutingHistoryEndpointTests
         Assert.Equal(JsonValueKind.Null, second.GetProperty("servedByGatewayName").ValueKind);
         Assert.Equal(JsonValueKind.Null, second.GetProperty("modelUsed").ValueKind);
         Assert.Equal(JsonValueKind.Null, second.GetProperty("tokensUsed").ValueKind);
+        Assert.Equal(JsonValueKind.Null, second.GetProperty("inputTokens").ValueKind);
+        Assert.Equal(JsonValueKind.Null, second.GetProperty("cacheReadTokens").ValueKind);
+        Assert.Equal(JsonValueKind.Null, second.GetProperty("cacheWriteTokens").ValueKind);
     }
 
     [Fact]

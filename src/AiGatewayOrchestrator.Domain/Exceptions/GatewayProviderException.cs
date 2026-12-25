@@ -1,4 +1,5 @@
 using System.Net;
+using AiGatewayOrchestrator.Domain.Records;
 
 namespace AiGatewayOrchestrator.Domain.Exceptions;
 
@@ -18,4 +19,7 @@ public abstract class GatewayProviderException(
 
     /// <summary>True when the gateway did not answer in time.</summary>
     public bool IsTimeout { get; } = isTimeout;
+
+    /// <summary>Tokens the gateway reported for the failed call (e.g. an empty reply); none for most failures.</summary>
+    public TokenUsage Usage { get; init; } = TokenUsage.None;
 }

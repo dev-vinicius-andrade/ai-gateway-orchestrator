@@ -309,4 +309,34 @@ public sealed class ApiKeyGatewayProviderTests
             HttpRequestMessage request, CancellationToken cancellationToken) =>
             Task.FromException<HttpResponseMessage>(new TaskCanceledException("timeout"));
     }
+
+    [Theory]
+    // prompt_tokens includes the cached ones.
+    [InlineData("""{"prompt_tokens":100,"completion_tokens":11,"prompt_tokens_details":{"cached_tokens":64}}""", 36, 64, 11)]
+    [InlineData("""{"prompt_tokens":100,"completion_tokens":11}""", 100, null, 11)]
+    [InlineData("""{"prompt_tokens":10,"completion_tokens":11,"prompt_tokens_details":{"cached_tokens":64}}""", 0, 64, 11)]
+    // A total alone says nothing about the parts.
+    [InlineData("""{"total_tokens":111}""", null, null, null)]
+    // Odd shapes are unknown and never fail an answered prompt.
+    [InlineData("""{"prompt_tokens":"100","completion_tokens":11,"prompt_tokens_details":[]}""", null, null, 11)]
+    [InlineData("""{"prompt_tokens":12.5,"completion_tokens":11,"prompt_tokens_details":null}""", null, null, 11)]
+    public async Task SendPromptAsync_ReadsTheReportedUsage(string usage, int? input, int? cacheRead, int? output)
+    {
+        _handler.NextResponse = JsonBody("{\"choices\":[{\"message\":{\"content\":\"hi\"}}],\"usage\":" + usage + "}");
+
+        var response = await _provider.SendPromptAsync(CreatePrompt(Credentials()));
+
+        Assert.Equal(new TokenUsage(input, cacheRead, null, output), response.Usage);
+        Assert.Equal(output ?? 0, response.TokensUsed);
+    }
+
+    [Fact]
+    public async Task SendPromptAsync_BlankContent_FailureCarriesTheReportedUsage()
+    {
+        _handler.NextResponse = JsonBody("""{"choices":[{"message":{"content":""}}],"usage":{"prompt_tokens":5,"completion_tokens":900}}""");
+
+        var exception = await Assert.ThrowsAsync<ProviderRequestException>(() => _provider.SendPromptAsync(CreatePrompt(Credentials())));
+
+        Assert.Equal(new TokenUsage(5, null, null, 900), exception.Usage);
+    }
 }

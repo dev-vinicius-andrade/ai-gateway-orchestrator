@@ -160,14 +160,15 @@ internal abstract class AnthropicGatewayProvider(HttpClient http, IOptions<Anthr
 
     private static GatewayResponse ToGatewayResponse(AnthropicMessagesResponse? payload, string modelId)
     {
+        var usage = payload?.Usage?.ToTokenUsage() ?? TokenUsage.None;
         var content = payload?.Content?.FirstOrDefault(c => c.Type == "text")?.Text
-            ?? throw new ProviderRequestException($"{GatewayName} returned no text content");
+            ?? throw new ProviderRequestException($"{GatewayName} returned no text content") { Usage = usage };
 
         // A blank reply is a failure so the routing engine fails over to the next gateway.
         if (string.IsNullOrWhiteSpace(content))
-            throw new ProviderRequestException($"{GatewayName} returned empty content");
+            throw new ProviderRequestException($"{GatewayName} returned empty content") { Usage = usage };
 
-        return new GatewayResponse(content, payload.Model ?? modelId, payload.Usage?.OutputTokens ?? 0);
+        return new GatewayResponse(content, payload.Model ?? modelId, payload.Usage?.OutputTokens ?? 0) { Usage = usage };
     }
 
     private static IReadOnlyList<ModelInfo> ToModelInfos(AnthropicModelsResponse? payload) =>
@@ -197,8 +198,6 @@ internal abstract class AnthropicGatewayProvider(HttpClient http, IOptions<Anthr
         AnthropicUsage? Usage);
 
     private sealed record AnthropicContentBlock(string Type, string? Text);
-
-    private sealed record AnthropicUsage([property: JsonPropertyName("output_tokens")] int? OutputTokens);
 
     private sealed record AnthropicModelsResponse(IReadOnlyList<AnthropicModel>? Data);
 

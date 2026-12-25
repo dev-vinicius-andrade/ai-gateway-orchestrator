@@ -24,7 +24,8 @@ namespace AiGatewayOrchestrator.Api.Tests;
 /// and the summarization client replaced by substitutes, the routing history store by
 /// <see cref="InMemoryRoutingHistoryStore"/> (<see cref="History"/>) and the admin and API key
 /// stores by in-memory ones (<see cref="Admins"/>, <see cref="ApiKeys"/>), gateway health and the
-/// session timeline likewise (<see cref="Health"/>, <see cref="Events"/>), so no database or
+/// session timeline likewise (<see cref="Health"/>, <see cref="Events"/>), and the daily token
+/// totals (<see cref="Usage"/>), so no database or
 /// network is touched (startup migrations are switched off). Register providers and
 /// configurations before the first CreateClient call. <paramref name="apiKey"/> is the legacy
 /// <c>Auth:ApiKey</c>; pass <c>apiKey: null</c> to start without it. <paramref name="settings"/>
@@ -57,6 +58,8 @@ public sealed partial class GatewayApiFactory(
     public InMemoryGatewayHealthRepository Health { get; } = new();
 
     public InMemoryRelayEventStore Events { get; } = new();
+
+    public InMemoryGatewayUsageStore Usage { get; } = new();
 
     public CapturingLoggerProvider Logs { get; } = new();
 
@@ -161,6 +164,7 @@ public sealed partial class GatewayApiFactory(
         services.RemoveAll<IApiKeyRepository>();
         services.RemoveAll<IGatewayHealthRepository>();
         services.RemoveAll<IRelayEventStore>();
+        services.RemoveAll<IGatewayUsageStore>();
 
         services.AddSingleton(Repository);
         services.AddSingleton(SummarizationClient);
@@ -169,6 +173,7 @@ public sealed partial class GatewayApiFactory(
         services.AddSingleton<IApiKeyRepository>(ApiKeys);
         services.AddSingleton<IGatewayHealthRepository>(Health);
         services.AddSingleton<IRelayEventStore>(Events);
+        services.AddSingleton<IGatewayUsageStore>(Usage);
         _providers.ForEach(provider => services.AddSingleton(provider));
         if (UpstreamHandler is { } handler)
             services.ConfigureAll<HttpClientFactoryOptions>(options =>

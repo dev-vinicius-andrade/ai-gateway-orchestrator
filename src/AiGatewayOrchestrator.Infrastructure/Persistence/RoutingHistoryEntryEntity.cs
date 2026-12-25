@@ -17,6 +17,12 @@ internal sealed class RoutingHistoryEntryEntity
     public string? ServedByGatewayName { get; set; }
     public string? ModelUsed { get; set; }
     public int? TokensUsed { get; set; }
+
+    /// <summary>Null when not reported, and in rows written before input and cache tokens were recorded.</summary>
+    public int? InputTokens { get; set; }
+
+    public int? CacheReadTokens { get; set; }
+    public int? CacheWriteTokens { get; set; }
     public long DurationMs { get; set; }
     public string AttemptsJson { get; set; } = "[]";
 }

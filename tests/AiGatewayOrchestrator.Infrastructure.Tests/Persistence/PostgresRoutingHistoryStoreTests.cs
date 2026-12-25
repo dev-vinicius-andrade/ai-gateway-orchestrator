@@ -64,7 +64,10 @@ public sealed class PostgresRoutingHistoryStoreTests : IDisposable
             "gpt-4o",
             77,
             4321,
-            attempts);
+            attempts,
+            InputTokens: 12,
+            CacheReadTokens: 3400,
+            CacheWriteTokens: 0);
 
         await CreateStore().AddAsync(entry);
         _context.ChangeTracker.Clear();
@@ -78,6 +81,7 @@ public sealed class PostgresRoutingHistoryStoreTests : IDisposable
         Assert.Equal("Served gateway", stored.ServedByGatewayName);
         Assert.Equal("gpt-4o", stored.ModelUsed);
         Assert.Equal(77, stored.TokensUsed);
+        Assert.Equal((12, 3400, 0), (stored.InputTokens, stored.CacheReadTokens, stored.CacheWriteTokens));
         Assert.Equal(4321, stored.DurationMs);
         Assert.Equal(attempts, stored.Attempts);
     }
@@ -218,5 +222,26 @@ public sealed class PostgresRoutingHistoryStoreTests : IDisposable
         var stored = Assert.Single(await CreateStore().GetRecentAsync(RoutingHistoryLimit.Default));
         Assert.Equal(new RoutingAttempt(1, gateway, "Old", "openai", false, "timed out"), Assert.Single(stored.Attempts));
         Assert.Null(stored.Attempts[0].ModelId);
+    }
+
+    // Rows written before input and cache tokens were recorded only have TokensUsed.
+    [Fact]
+    public async Task GetRecentAsync_ReadsOldRowsWithoutInputAndCacheTokensAsNull()
+    {
+        _context.RoutingHistoryEntries.Add(new RoutingHistoryEntryEntity
+        {
+            Id = Guid.NewGuid(),
+            OccurredAt = BaseTime.UtcDateTime,
+            Outcome = nameof(RoutingOutcome.Succeeded),
+            TokensUsed = 42,
+        });
+        await _context.SaveChangesAsync();
+        _context.ChangeTracker.Clear();
+
+        var stored = Assert.Single(await CreateStore().GetRecentAsync(RoutingHistoryLimit.Default));
+        Assert.Equal(42, stored.TokensUsed);
+        Assert.Null(stored.InputTokens);
+        Assert.Null(stored.CacheReadTokens);
+        Assert.Null(stored.CacheWriteTokens);
     }
 }

@@ -6,6 +6,7 @@ using AiGatewayOrchestrator.Infrastructure.Persistence;
 using AiGatewayOrchestrator.Infrastructure.Providers;
 using AiGatewayOrchestrator.Infrastructure.Security;
 using AiGatewayOrchestrator.Infrastructure.Sessions;
+using AiGatewayOrchestrator.Infrastructure.Usage;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
@@ -29,6 +30,8 @@ public static class InfrastructureExtensions
         services.AddScoped<IApiKeyRepository, PostgresApiKeyRepository>();
         services.AddScoped<IGatewayHealthRepository, PostgresGatewayHealthRepository>();
         services.AddScoped<IRelayEventStore, PostgresRelayEventStore>();
+        services.AddScoped<IGatewayUsageStore, PostgresGatewayUsageStore>();
+        services.AddHostedService<GatewayUsageWriterService>();
         services.AddHostedService<RelayEventWriterService>();
         services.AddHostedService<RelayEventRetentionService>();
         services.AddSingleton<IAdminPasswordHasher, AdminPasswordHasher>();

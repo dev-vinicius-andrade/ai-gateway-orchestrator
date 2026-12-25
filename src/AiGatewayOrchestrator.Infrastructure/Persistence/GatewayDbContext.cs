@@ -19,6 +19,8 @@ public sealed class GatewayDbContext(DbContextOptions<GatewayDbContext> options)
 
     internal DbSet<RelayEventEntity> RelayEvents => Set<RelayEventEntity>();
 
+    internal DbSet<GatewayUsageDailyEntity> GatewayUsageDaily => Set<GatewayUsageDailyEntity>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         ConfigureGatewayConfigurations(modelBuilder);
@@ -27,6 +29,17 @@ public sealed class GatewayDbContext(DbContextOptions<GatewayDbContext> options)
         ConfigureApiKeys(modelBuilder);
         ConfigureGatewayHealth(modelBuilder);
         ConfigureRelayEvents(modelBuilder);
+        ConfigureGatewayUsageDaily(modelBuilder);
+    }
+
+    private static void ConfigureGatewayUsageDaily(ModelBuilder modelBuilder)
+    {
+        var entity = modelBuilder.Entity<GatewayUsageDailyEntity>();
+
+        entity.ToTable("GatewayUsageDaily");
+        entity.HasKey(e => new { e.Day, e.GatewayId, e.ModelId });
+        entity.Property(e => e.ModelId).HasMaxLength(GatewayConfiguration.MaxModelIdLength);
+        entity.Property(e => e.GatewayName).HasMaxLength(GatewayConfiguration.MaxNameLength).IsRequired();
     }
 
     private static void ConfigureGatewayHealth(ModelBuilder modelBuilder)

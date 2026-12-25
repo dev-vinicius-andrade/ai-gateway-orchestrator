@@ -2,6 +2,7 @@ using System.Net;
 using AiGatewayOrchestrator.Application.Interfaces;
 using AiGatewayOrchestrator.Application.Services;
 using AiGatewayOrchestrator.Application.Tests.Services.Health;
+using AiGatewayOrchestrator.Application.Tests.Services.Usage;
 using AiGatewayOrchestrator.Domain.Entities;
 using AiGatewayOrchestrator.Domain.Exceptions;
 using AiGatewayOrchestrator.Domain.Interfaces;
@@ -50,6 +51,7 @@ public sealed class RoutingEngineFallbackModelsTests
             TestProviderTypePolicies.Create(),
             _summarizer,
             _historyStore,
+            new RecordingUsageRecorder(),
             TestHealthTrackers.Create(_health, _repository, new RecordingEventRecorder(), _clock),
             _clock,
             NullLogger<RoutingEngine>.Instance);

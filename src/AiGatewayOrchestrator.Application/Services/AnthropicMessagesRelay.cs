@@ -42,12 +42,15 @@ namespace AiGatewayOrchestrator.Application.Services;
 /// <c>/v1/messages</c> call is recorded on its session's timeline. Gateway-produced errors use
 /// Anthropic's error shape. One routing history entry is recorded per <c>/v1/messages</c> call
 /// (best effort, no content, its id is the call's request id); none when the client went away.
+/// The tokens each <c>/v1/messages</c> attempt reported go to the usage recorder as soon as the
+/// attempt ends, so an interrupted attempt and a client that went away are counted too.
 /// </summary>
 public sealed class AnthropicMessagesRelay(
     IGatewayConfigurationRepository configurationRepository,
     IProviderTypePolicy providerTypePolicy,
     IAnthropicMessagesUpstream upstream,
     IRoutingHistoryStore historyStore,
+    IGatewayUsageRecorder usageRecorder,
     IGatewayHealthTracker healthTracker,
     IRelayEventRecorder eventRecorder,
     IOptions<MessagesRelayOptions> options,
@@ -263,8 +266,9 @@ public sealed class AnthropicMessagesRelay(
         if (reply.IsSuccess)
         {
             var usage = ReadUsage(reply.Body);
-            call.Run.RecordServed(candidate, usage.OutputTokens ?? 0);
-            call.Run.RecordUsage(usage);
+            call.Run.RecordServed(candidate);
+            call.Run.RecordStopReason(usage.StopReason);
+            RecordAttemptUsage(call, candidate, usage.Tokens);
             await ReportSuccessAsync(call, candidate.Gateway);
             return CompleteAttempt.Finished(RelayReply.Verbatim(reply));
         }
@@ -284,8 +288,7 @@ public sealed class AnthropicMessagesRelay(
         if (!await StreamRoundsAsync(call, selection, takeover, cancellationToken))
             await FinishAllFailedAsync(call, takeover, cancellationToken);
 
-        call.Run.RecordOutputTokens(takeover.OutputTokens);
-        call.Run.RecordUsage(new RelayUsage(takeover.InputTokens, OutputTokens: null, takeover.StopReason));
+        call.Run.RecordStopReason(takeover.StopReason);
     }
 
     private async Task<bool> StreamRoundsAsync(
@@ -364,6 +367,11 @@ public sealed class AnthropicMessagesRelay(
         {
             return await HandleInterruptionAsync(call, candidate, AttemptFailure.From(ex), takeover, cancellationToken);
         }
+        finally
+        {
+            // Also when the client went away: the gateway used what it reported until then.
+            RecordAttemptUsage(call, candidate, takeover.AttemptUsage);
+        }
     }
 
     private async Task<AttemptVerdict> PumpAsync(
@@ -384,7 +392,7 @@ public sealed class AnthropicMessagesRelay(
         if (!takeover.Completed)
             return await HandleInterruptionAsync(call, candidate, AttemptFailure.Interrupted("stream ended before message_stop"), takeover, cancellationToken);
 
-        call.Run.RecordServed(candidate, outputTokens: 0);
+        call.Run.RecordServed(candidate);
         await ReportSuccessAsync(call, candidate.Gateway);
         return AttemptVerdict.Finished;
     }
@@ -630,6 +638,14 @@ public sealed class AnthropicMessagesRelay(
             await ReportFailureAsync(call, candidate.Gateway, failure);
     }
 
+    // Token counting calls generate nothing, so they are not usage.
+    private void RecordAttemptUsage(RelayCall call, GatewayModelCandidate candidate, TokenUsage usage)
+    {
+        call.Run.RecordUsage(usage);
+        if (call.Endpoint is AnthropicMessagesEndpoint.Messages)
+            usageRecorder.RecordAttempt(candidate.Gateway, candidate.ModelId, usage, served: ReferenceEquals(call.Run.ServedBy, candidate));
+    }
+
     // Health bookkeeping completes even when the client goes away right after the attempt.
     private Task ReportFailureAsync(RelayCall call, GatewayConfiguration gateway, AttemptFailure failure) =>
         healthTracker.ReportFailureAsync(gateway, failure.Reason, failure.StatusCode, call.Context, CancellationToken.None);
@@ -673,7 +689,7 @@ public sealed class AnthropicMessagesRelay(
     {
         var reply = TryParseObject(body);
         var usage = reply?["usage"] as JsonObject;
-        return new RelayUsage(RelayJson.GetInt(usage, "input_tokens"), RelayJson.GetInt(usage, "output_tokens"), RelayJson.GetString(reply, "stop_reason"));
+        return new RelayUsage(RelayJson.GetTokenUsage(usage), RelayJson.GetString(reply, "stop_reason"));
     }
 
     private static JsonObject? TryParseObject(string? json)
@@ -829,8 +845,7 @@ public sealed class AnthropicMessagesRelay(
 
         // Latest failure per gateway model, in the order they first failed.
         private readonly OrderedDictionary<CandidateKey, string> _failures = [];
-        private int _outputTokens;
-        private int? _inputTokens;
+        private TokenUsage _usage = TokenUsage.None;
         private string? _stopReason;
         private string? _rejection;
         private string? _gaveUp;
@@ -852,7 +867,9 @@ public sealed class AnthropicMessagesRelay(
         /// <summary>Why the call ended without a reply: the gateway's rejection, else the failure summary.</summary>
         public string OutcomeReason => _rejection ?? FailureSummary;
 
-        public RelayUsage Usage => new(_inputTokens, _outputTokens, _stopReason);
+        public RelayUsage Usage => new(_usage with { OutputTokens = OutputTokens }, _stopReason);
+
+        private int OutputTokens => _usage.OutputTokens ?? 0;
 
         public void NoteRound(GatewaySelection selection)
         {
@@ -880,11 +897,10 @@ public sealed class AnthropicMessagesRelay(
             _rejection = $"Rejected by {candidate.Label}: {reason}";
         }
 
-        public void RecordServed(GatewayModelCandidate candidate, int outputTokens)
+        public void RecordServed(GatewayModelCandidate candidate)
         {
             AddAttempt(RoutingAttempt.Success(++_attemptNumber, candidate.Gateway, candidate.ModelId));
             ServedBy = candidate;
-            _outputTokens += outputTokens;
         }
 
         /// <summary>The gateway broke off after a tool call; the relay finished its message, so it counts as served.</summary>
@@ -894,20 +910,17 @@ public sealed class AnthropicMessagesRelay(
             ServedBy = candidate;
         }
 
-        public void RecordOutputTokens(int outputTokens) => _outputTokens += outputTokens;
+        /// <summary>Adds one attempt's tokens to the call's total.</summary>
+        public void RecordUsage(TokenUsage usage) => _usage = _usage.Plus(usage);
 
-        public void RecordUsage(RelayUsage usage)
-        {
-            _inputTokens = usage.InputTokens;
-            _stopReason = usage.StopReason;
-        }
+        public void RecordStopReason(string? stopReason) => _stopReason = stopReason;
 
         public void GiveUp(string reason) => _gaveUp = reason;
 
         public RoutingHistoryEntry ToHistoryEntry(DateTimeOffset occurredAt, TimeSpan duration, Guid id) =>
             ServedBy is { } servedBy
-                ? RoutingHistoryEntry.Served(occurredAt, duration, _attempts, servedBy.Gateway, new GatewayResponse("", servedBy.ModelId, _outputTokens), id)
-                : RoutingHistoryEntry.Failed(occurredAt, duration, _attempts, id);
+                ? RoutingHistoryEntry.Served(occurredAt, duration, _attempts, servedBy.Gateway, new GatewayResponse("", servedBy.ModelId, OutputTokens), id, _usage)
+                : RoutingHistoryEntry.Failed(occurredAt, duration, _attempts, id, _usage);
 
         private readonly record struct CandidateKey(Guid GatewayId, string ModelId);
     }

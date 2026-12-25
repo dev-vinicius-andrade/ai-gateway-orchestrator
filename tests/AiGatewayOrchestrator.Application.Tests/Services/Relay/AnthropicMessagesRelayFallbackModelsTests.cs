@@ -4,6 +4,7 @@ using AiGatewayOrchestrator.Application.Interfaces;
 using AiGatewayOrchestrator.Application.Models;
 using AiGatewayOrchestrator.Application.Services;
 using AiGatewayOrchestrator.Application.Tests.Services.Health;
+using AiGatewayOrchestrator.Application.Tests.Services.Usage;
 using AiGatewayOrchestrator.Domain.Entities;
 using AiGatewayOrchestrator.Domain.Interfaces;
 using AiGatewayOrchestrator.Domain.Records;
@@ -58,6 +59,7 @@ public sealed class AnthropicMessagesRelayFallbackModelsTests
             TestProviderTypePolicies.Create(null),
             _upstream,
             _historyStore,
+            new RecordingUsageRecorder(),
             TestHealthTrackers.Create(_health, _repository, _events, TimeProvider.System),
             _events,
             Options.Create(_options),

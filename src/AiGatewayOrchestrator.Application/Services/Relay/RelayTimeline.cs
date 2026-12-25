@@ -1,6 +1,7 @@
 using System.Globalization;
 using AiGatewayOrchestrator.Application.Interfaces;
 using AiGatewayOrchestrator.Application.Models;
+using AiGatewayOrchestrator.Domain.Records;
 
 namespace AiGatewayOrchestrator.Application.Services.Relay;
 
@@ -67,8 +68,8 @@ internal sealed class RelayTimeline(IRelayEventRecorder recorder, RelayCallConte
         Record(RelayEventDraft.About(RelayEventKinds.RequestCompleted, servedBy.Gateway) with
         {
             Model = servedBy.ModelId,
-            InputTokens = usage.InputTokens,
-            OutputTokens = usage.OutputTokens,
+            InputTokens = usage.Tokens.InputTokens,
+            OutputTokens = usage.Tokens.OutputTokens,
             Detail = usage.StopReason is { } stopReason
                 ? $"stop_reason {stopReason} after {Seconds(duration)} s"
                 : $"finished after {Seconds(duration)} s",
@@ -90,4 +91,4 @@ internal sealed class RelayTimeline(IRelayEventRecorder recorder, RelayCallConte
 }
 
 /// <summary>Token usage and stop reason of a served call, as far as the gateway reported them.</summary>
-internal sealed record RelayUsage(int? InputTokens, int? OutputTokens, string? StopReason);
+internal sealed record RelayUsage(TokenUsage Tokens, string? StopReason);

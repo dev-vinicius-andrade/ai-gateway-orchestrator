@@ -17,7 +17,7 @@ partial class GatewayDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261225090000_AddGatewayModelMappings";
+    public override string LastMigrationId => "20261225100000_AddTokenUsage";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -203,6 +203,46 @@ partial class GatewayDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("GatewayHealth");
             });
 
+        modelBuilder.Entity("AiGatewayOrchestrator.Infrastructure.Persistence.GatewayUsageDailyEntity", b =>
+            {
+                b.Property<DateOnly>("Day")
+                    .HasColumnType("date");
+
+                b.Property<Guid>("GatewayId")
+                    .HasColumnType("uuid");
+
+                b.Property<string>("ModelId")
+                    .HasMaxLength(256)
+                    .HasColumnType("character varying(256)");
+
+                b.Property<long>("CacheReadTokens")
+                    .HasColumnType("bigint");
+
+                b.Property<long>("CacheWriteTokens")
+                    .HasColumnType("bigint");
+
+                b.Property<string>("GatewayName")
+                    .IsRequired()
+                    .HasMaxLength(256)
+                    .HasColumnType("character varying(256)");
+
+                b.Property<long>("InputTokens")
+                    .HasColumnType("bigint");
+
+                b.Property<long>("OutputTokens")
+                    .HasColumnType("bigint");
+
+                b.Property<long>("Requests")
+                    .HasColumnType("bigint");
+
+                b.Property<DateTime>("UpdatedAt")
+                    .HasColumnType("timestamp with time zone");
+
+                b.HasKey("Day", "GatewayId", "ModelId");
+
+                b.ToTable("GatewayUsageDaily");
+            });
+
         modelBuilder.Entity("AiGatewayOrchestrator.Infrastructure.Persistence.RelayEventEntity", b =>
             {
                 b.Property<Guid>("Id")
@@ -267,8 +307,17 @@ partial class GatewayDbContextModelSnapshot : ModelSnapshot
                     .IsRequired()
                     .HasColumnType("text");
 
+                b.Property<int?>("CacheReadTokens")
+                    .HasColumnType("integer");
+
+                b.Property<int?>("CacheWriteTokens")
+                    .HasColumnType("integer");
+
                 b.Property<long>("DurationMs")
                     .HasColumnType("bigint");
+
+                b.Property<int?>("InputTokens")
+                    .HasColumnType("integer");
 
                 b.Property<string>("ModelUsed")
                     .HasColumnType("text");

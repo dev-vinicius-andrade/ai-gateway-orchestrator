@@ -6,6 +6,7 @@ using AiGatewayOrchestrator.Application.Interfaces;
 using AiGatewayOrchestrator.Application.Services;
 using AiGatewayOrchestrator.Application.Services.Health;
 using AiGatewayOrchestrator.Application.Services.Sessions;
+using AiGatewayOrchestrator.Application.Services.Usage;
 using AiGatewayOrchestrator.Infrastructure;
 using Microsoft.Extensions.Options;
 
@@ -64,6 +65,9 @@ builder.Services.AddOptions<SessionsOptions>()
 builder.Services.AddSingleton<RelayEventChannel>();
 builder.Services.AddSingleton<IRelayEventRecorder>(sp => sp.GetRequiredService<RelayEventChannel>());
 builder.Services.AddScoped<ISessionTimelineService, SessionTimelineService>();
+builder.Services.AddSingleton<GatewayUsageChannel>();
+builder.Services.AddSingleton<IGatewayUsageRecorder>(sp => sp.GetRequiredService<GatewayUsageChannel>());
+builder.Services.AddScoped<IUsageService, UsageService>();
 builder.Services.AddSingleton(TimeProvider.System);
 
 builder.Services.AddExceptionHandler<CredentialsUnreadableExceptionHandler>();

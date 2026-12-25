@@ -117,4 +117,26 @@ public sealed class MigrationConsistencyTests
         Assert.Contains("""ALTER TABLE "GatewayConfigurations" ADD "ModelMappings" jsonb NOT NULL DEFAULT '[]';""", script);
         Assert.DoesNotContain("CREATE TABLE", script);
     }
+
+    // Old history rows keep null, and usage must survive its gateway: no foreign key.
+    [Fact]
+    public void AddTokenUsage_AddsNullableHistoryColumnsAndTheDailyTotalsTable()
+    {
+        var options = new DbContextOptionsBuilder<GatewayDbContext>()
+            .UseNpgsql("Host=localhost;Database=model_check;Username=model_check")
+            .Options;
+        using var context = new GatewayDbContext(options);
+        var migrator = context.GetService<IMigrator>();
+
+        var script = migrator.GenerateScript(fromMigration: "20261225090000_AddGatewayModelMappings", toMigration: "20261225100000_AddTokenUsage");
+
+        Assert.Contains("""ALTER TABLE "RoutingHistoryEntries" ADD "InputTokens" integer;""", script);
+        Assert.Contains("""ALTER TABLE "RoutingHistoryEntries" ADD "CacheReadTokens" integer;""", script);
+        Assert.Contains("""ALTER TABLE "RoutingHistoryEntries" ADD "CacheWriteTokens" integer;""", script);
+        Assert.Contains("""CREATE TABLE "GatewayUsageDaily" """, script);
+        Assert.Contains("\"Day\" date NOT NULL", script);
+        Assert.Contains("\"OutputTokens\" bigint NOT NULL", script);
+        Assert.Contains("""PRIMARY KEY ("Day", "GatewayId", "ModelId")""", script);
+        Assert.DoesNotContain("REFERENCES", script);
+    }
 }

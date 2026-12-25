@@ -3,6 +3,7 @@ using AiGatewayOrchestrator.Application.Interfaces;
 using AiGatewayOrchestrator.Application.Models;
 using AiGatewayOrchestrator.Application.Services;
 using AiGatewayOrchestrator.Application.Tests.Services.Health;
+using AiGatewayOrchestrator.Application.Tests.Services.Usage;
 using AiGatewayOrchestrator.Domain.Entities;
 using AiGatewayOrchestrator.Domain.Exceptions;
 using AiGatewayOrchestrator.Domain.Interfaces;
@@ -53,6 +54,7 @@ public sealed class RoutingEngineHealthTests
             TestProviderTypePolicies.Create(),
             _summarizer,
             Substitute.For<IRoutingHistoryStore>(),
+            new RecordingUsageRecorder(),
             TestHealthTrackers.Create(_health, _repository, _events, _clock),
             _clock,
             NullLogger<RoutingEngine>.Instance);

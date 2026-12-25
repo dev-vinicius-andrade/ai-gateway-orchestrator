@@ -285,7 +285,8 @@ Forgot the admin password: start the API once with `Auth__ResetAdmin=true`. It d
 | `POST /api/models/{providerType}/preview` | Lists models with credentials that are not saved (the gateway form). Body `{ "credentials": { "baseUrl": "...", "apiKey": "..." }, "gatewayId": null }`. With `gatewayId` that gateway's stored credentials are the base and the non-blank `credentials` override them per key. 200 with the same array as `GET /api/models/{providerType}`. `anthropic-subscription` always answers with the built-in Claude list without calling Anthropic. 400 for an unknown provider type, a gateway of another provider type, or a missing required credential (`Fill in baseUrl and apiKey to list models.`); 404 when `gatewayId` does not exist; 502 with a short credential-free `detail` when the provider fails. |
 | `GET /api/provider-types` | Every registered provider type with its server-side flag and its credential fields, in a fixed order (`anthropic-subscription`, `anthropic-api-key`, `api-key`). Each field has `key`, `required`, `secret` (write-only value), `example` and `description`, in display order, e.g. `{ "providerType": "api-key", "enabled": true, "credentials": [{ "key": "baseUrl", "required": true, "secret": false, "example": "https://api.openai.com", "description": "Base URL of the OpenAI-compatible service, without /v1." }, { "key": "apiKey", "required": true, "secret": true, "example": "sk-...", "description": "API key of that service." }] }`. |
 | `POST /api/prompts` | Route a prompt through the active gateways in priority order. |
-| `GET /api/routing-history?limit=50` | Recent routed prompts, newest first, with every gateway attempt (limit 1-200; omitted or empty means 50). Prompt and response text are not stored. |
+| `GET /api/routing-history?limit=50` | Recent routed prompts, newest first, with every gateway attempt (limit 1-200; omitted or empty means 50). Prompt and response text are not stored. `tokensUsed` is the output tokens; `inputTokens` (cached tokens not included), `cacheReadTokens` and `cacheWriteTokens` are totals over every attempt, `null` when no gateway reported them and in entries recorded before they were tracked. |
+| `GET /api/usage?days=7` | Tokens used per gateway and model over the last `days` UTC calendar days, today included (1-90; omitted or empty means 7), see [Token usage](#token-usage). |
 | `POST /v1/messages` | Anthropic-compatible Messages API relay (streamed or not), see [Use with Claude Code](#use-with-claude-code). |
 | `POST /v1/messages/count_tokens` | Anthropic-compatible token counting, relayed with failover. |
 | `GET /api/sessions?limit=50` | Claude Code sessions seen by the relay, newest activity first (limit 1-200). See [Session timeline](#session-timeline). |
@@ -322,6 +323,30 @@ Response (errors are ProblemDetails: 400 invalid conversation, 502 every gateway
 - `historyEntryId`: id of the routing history entry recorded for this prompt (the `id` in `GET /api/routing-history`), or `null` when recording it failed.
 
 The manager UI calls the same endpoints with its session cookie instead of a key.
+
+### Token usage
+
+`GET /api/usage?days=7` sums durable daily totals, which are not pruned with the routing history:
+
+```json
+{
+  "days": 7, "from": "2026-12-19", "to": "2026-12-25",
+  "gateways": [
+    {
+      "gatewayId": "0193a1b2-7c4e-7d10-9f3a-2b5c8e1d4f60", "gatewayName": "8token",
+      "requests": 12, "inputTokens": 1000, "cacheReadTokens": 5000, "cacheWriteTokens": 200, "outputTokens": 900,
+      "models": [
+        { "modelId": "claude-opus-5-5", "requests": 12, "inputTokens": 1000, "cacheReadTokens": 5000, "cacheWriteTokens": 200, "outputTokens": 900 }
+      ]
+    }
+  ]
+}
+```
+
+- Gateways and models are ordered by total tokens, then name. Gateways without usage are absent; a deleted gateway keeps its usage, a renamed one shows its newest name.
+- Tokens count for the gateway and model that used them, including an attempt that was interrupted and taken over. `requests` counts only the calls the gateway finished serving.
+- Counts are what the providers report. An interrupted reply usually lacks its output tokens, which providers report at the end. `count_tokens` calls, compatibility checks and failover summaries are not counted.
+- Totals are written in the background right after each attempt; a failed write is logged and those tokens are missing from the totals.
 
 ## Failover and context summarization
 
