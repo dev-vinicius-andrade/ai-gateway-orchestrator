@@ -25,8 +25,15 @@ public sealed record UpstreamMessagesRequest(
     public int SessionGeneration { get; init; }
 
     /// <summary>
-    /// The model this attempt asks for: the gateway's primary model or one of its fallbacks.
+    /// The model this attempt asks for: the gateway's mapped model for the client's requested
+    /// one, its primary model or one of its fallbacks.
     /// Null sends the gateway's primary model (<see cref="GatewayConfiguration.ModelId"/>).
     /// </summary>
     public string? ModelId { get; init; }
+
+    /// <summary>
+    /// True when the gateway's effort is added to a request whose client set none. False for a
+    /// mapped model: small models may refuse an effort. An effort the client sent always passes through.
+    /// </summary>
+    public bool AddDefaultEffort { get; init; } = true;
 }

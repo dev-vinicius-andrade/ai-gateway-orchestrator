@@ -58,6 +58,18 @@ public sealed class RoutingEngineFallbackModelsTests
 
     private RoutingHistoryEntry Entry => Assert.Single(_recorded);
 
+    // A prompt names no client-requested model, so there is nothing to match.
+    [Fact]
+    public async Task ModelMappings_DoNotApplyToPrompts()
+    {
+        _primary.UpdateModelMappings([new("model", "mapped")]);
+        _first.Serves("model-a");
+
+        await CreateSut().RouteAsync(Prompt());
+
+        Assert.Equal(["model-a"], Entry.Attempts.Select(attempt => attempt.ModelId));
+    }
+
     [Fact]
     public async Task Status403OnThePrimaryModel_IsServedByTheSameGatewaysFallback_WithoutSummarizing()
     {

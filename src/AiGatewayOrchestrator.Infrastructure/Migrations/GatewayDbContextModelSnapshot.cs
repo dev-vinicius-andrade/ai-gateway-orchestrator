@@ -17,7 +17,7 @@ partial class GatewayDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261221090000_AddGatewayFallbackModels";
+    public override string LastMigrationId => "20261225090000_AddGatewayModelMappings";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -129,6 +129,13 @@ partial class GatewayDbContextModelSnapshot : ModelSnapshot
                     .IsRequired()
                     .HasMaxLength(256)
                     .HasColumnType("character varying(256)");
+
+                b.Property<string>("ModelMappingsJson")
+                    .IsRequired()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("jsonb")
+                    .HasColumnName("ModelMappings")
+                    .HasDefaultValue("[]");
 
                 b.Property<string>("Name")
                     .IsRequired()

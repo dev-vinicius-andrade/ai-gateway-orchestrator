@@ -201,6 +201,7 @@ public sealed class GatewayConfigurationApplicationService(
             Priority = priority,
             ModelId = source.ModelId,
             FallbackModelIds = [.. source.FallbackModelIds],
+            ModelMappings = [.. source.ModelMappings.Select(mapping => new ModelMappingRequest { Match = mapping.Match, ModelId = mapping.ModelId })],
             EffortLevel = source.EffortLevel.Value,
             UltraMode = source.UltraMode,
             Credentials = CopyCredentials(source.Credentials),
@@ -230,7 +231,8 @@ public sealed class GatewayConfigurationApplicationService(
             request.UltraMode,
             request.Credentials,
             request.Enabled ?? enabledByDefault,
-            request.FallbackModelIds);
+            request.FallbackModelIds,
+            request.ModelMappings?.Select(mapping => (ModelMapping)mapping));
 
     // Switching a gateway on is refused while its provider type is disabled in the server
     // configuration; switching off, and keeping an already-on gateway on, are always allowed.
@@ -274,6 +276,9 @@ public sealed class GatewayConfigurationApplicationService(
             configuration.UpdatePriority(Priority.From(request.Priority.Value));
 
         ApplyModels(configuration, request.ModelId, request.FallbackModelIds);
+
+        if (request.ModelMappings is not null)
+            configuration.UpdateModelMappings(request.ModelMappings.Select(mapping => (ModelMapping)mapping));
 
         if (request.EffortLevel is not null)
             configuration.UpdateEffort(EffortLevel.From(request.EffortLevel));

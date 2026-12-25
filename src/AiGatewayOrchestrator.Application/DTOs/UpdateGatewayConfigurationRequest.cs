@@ -9,6 +9,9 @@ public sealed class UpdateGatewayConfigurationRequest
     /// <summary>The ordered fallback models: omitted or null keeps the stored list, an empty list clears it.
     /// Checked against the resulting primary model, so one request can promote a fallback to primary.</summary>
     public List<string>? FallbackModelIds { get; set; }
+
+    /// <summary>The ordered model mappings: omitted or null keeps the stored list, an empty list clears it.</summary>
+    public List<ModelMappingRequest>? ModelMappings { get; set; }
     public string? EffortLevel { get; set; }
     public bool? UltraMode { get; set; }
 

@@ -55,6 +55,7 @@ internal sealed class PostgresGatewayConfigurationRepository(
         entity.Priority = configuration.Priority.Value;
         entity.ModelId = configuration.ModelId;
         entity.FallbackModelIds = [.. configuration.FallbackModelIds];
+        entity.ModelMappingsJson = GatewayConfigurationMapping.WriteModelMappings(configuration.ModelMappings);
         entity.EffortLevel = configuration.EffortLevel.Value;
         entity.UltraMode = configuration.UltraMode;
         entity.Enabled = configuration.Enabled;

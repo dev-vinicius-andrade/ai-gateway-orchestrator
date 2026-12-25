@@ -101,4 +101,20 @@ public sealed class MigrationConsistencyTests
         Assert.Contains("""ALTER TABLE "GatewayConfigurations" ADD "FallbackModelIds" text[] NOT NULL DEFAULT ARRAY[]::text[];""", script);
         Assert.DoesNotContain("CREATE TABLE", script);
     }
+
+    // Existing gateways must keep working without model mappings.
+    [Fact]
+    public void AddGatewayModelMappings_AddsANotNullJsonbColumnDefaultingToAnEmptyArray()
+    {
+        var options = new DbContextOptionsBuilder<GatewayDbContext>()
+            .UseNpgsql("Host=localhost;Database=model_check;Username=model_check")
+            .Options;
+        using var context = new GatewayDbContext(options);
+        var migrator = context.GetService<IMigrator>();
+
+        var script = migrator.GenerateScript(fromMigration: "20261221090000_AddGatewayFallbackModels", toMigration: "20261225090000_AddGatewayModelMappings");
+
+        Assert.Contains("""ALTER TABLE "GatewayConfigurations" ADD "ModelMappings" jsonb NOT NULL DEFAULT '[]';""", script);
+        Assert.DoesNotContain("CREATE TABLE", script);
+    }
 }

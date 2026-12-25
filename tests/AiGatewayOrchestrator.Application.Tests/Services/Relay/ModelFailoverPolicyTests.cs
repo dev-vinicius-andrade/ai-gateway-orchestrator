@@ -75,4 +75,19 @@ public sealed class ModelFailoverPolicyTests
         Assert.True(candidate.IsLastModel);
         Assert.Equal("G", candidate.Label);
     }
+
+    [Fact]
+    public void GatewayModelCandidate_WithAMatchingMapping_PutsTheMappedModelFirst_AndNamesEveryModel()
+    {
+        var gateway = GatewayConfiguration.Create(
+            "G", "anthropic-subscription", Priority.From(1), "a", EffortLevel.Medium, false, new Dictionary<string, string>(),
+            modelMappings: [new("haiku", "small")]);
+
+        var candidates = GatewayModelCandidate.ListFor(gateway, "claude-haiku-4-5");
+
+        Assert.Equal(["G (small)", "G (a)"], candidates.Select(candidate => candidate.Label));
+        Assert.Equal([true, false], candidates.Select(candidate => candidate.IsMapped));
+        Assert.Equal([false, true], candidates.Select(candidate => candidate.IsLastModel));
+        Assert.Equal("G", Assert.Single(GatewayModelCandidate.ListFor(gateway)).Label);
+    }
 }

@@ -1,5 +1,6 @@
 using AiGatewayOrchestrator.Domain.Entities;
 using AiGatewayOrchestrator.Domain.Exceptions;
+using AiGatewayOrchestrator.Domain.Records;
 using AiGatewayOrchestrator.Domain.ValueObjects;
 using AiGatewayOrchestrator.Infrastructure.Persistence;
 using Microsoft.AspNetCore.DataProtection;
@@ -270,6 +271,55 @@ public sealed class PostgresGatewayConfigurationRepositoryTests : IDisposable
         await _repository.UpdateAsync(configuration);
         _context.ChangeTracker.Clear();
         Assert.Empty((await _repository.GetByIdAsync(configuration.Id))!.FallbackModelIds);
+    }
+
+    [Fact]
+    public async Task AddAsync_RoundTripsTheModelMappingsInOrder()
+    {
+        var configuration = GatewayConfiguration.Create(
+            "mappings", "api-key", Priority.From(1), "primary", EffortLevel.Medium, false, new Dictionary<string, string>(),
+            modelMappings: [new("haiku", "small"), new("s\"onnet", "medium")]);
+
+        await _repository.AddAsync(configuration);
+        _context.ChangeTracker.Clear();
+
+        var retrieved = await _repository.GetByIdAsync(configuration.Id);
+        Assert.Equal([new ModelMapping("haiku", "small"), new ModelMapping("s\"onnet", "medium")], retrieved!.ModelMappings);
+    }
+
+    [Fact]
+    public async Task UpdateAsync_PersistsChangedAndClearedModelMappings()
+    {
+        var configuration = CreateTestConfiguration("switch", "api-key", 1);
+        await _repository.AddAsync(configuration);
+
+        configuration.UpdateModelMappings([new("haiku", "small")]);
+        await _repository.UpdateAsync(configuration);
+        _context.ChangeTracker.Clear();
+        Assert.Equal([new ModelMapping("haiku", "small")], (await _repository.GetByIdAsync(configuration.Id))!.ModelMappings);
+
+        configuration.UpdateModelMappings([]);
+        await _repository.UpdateAsync(configuration);
+        _context.ChangeTracker.Clear();
+        Assert.Empty((await _repository.GetByIdAsync(configuration.Id))!.ModelMappings);
+    }
+
+    // The column default is what the AddGatewayModelMappings migration gives existing rows.
+    [Fact]
+    public async Task RowWithoutModelMappings_ReadsAsAnEmptyList()
+    {
+        var configuration = CreateTestConfiguration("legacy", "api-key", 1);
+        await _repository.AddAsync(configuration);
+        await _context.Database.ExecuteSqlRawAsync(
+            """
+            INSERT INTO "GatewayConfigurations" ("Id", "Name", "ProviderType", "Priority", "ModelId", "EffortLevel", "UltraMode", "CredentialsJson", "CreatedAt", "UpdatedAt", "FallbackModelIds")
+            SELECT '00000000-0000-0000-0000-0000000000AA', 'copy', "ProviderType", 2, "ModelId", "EffortLevel", "UltraMode", "CredentialsJson", "CreatedAt", "UpdatedAt", "FallbackModelIds"
+            FROM "GatewayConfigurations"
+            """);
+
+        var retrieved = await _repository.GetByIdAsync(Guid.Parse("00000000-0000-0000-0000-0000000000AA"));
+
+        Assert.Empty(retrieved!.ModelMappings);
     }
 
     private static GatewayConfiguration Rehydrate(Guid id, string name, int priority, DateTimeOffset createdAt) =>

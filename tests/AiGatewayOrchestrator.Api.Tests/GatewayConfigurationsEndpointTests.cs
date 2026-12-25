@@ -123,6 +123,61 @@ public sealed class GatewayConfigurationsEndpointTests
     }
 
     [Fact]
+    public async Task Post_WithModelMappings_Returns201WithThemInOrder()
+    {
+        using var factory = new GatewayApiFactory();
+        factory.AddProvider("primary");
+        factory.Repository.AddAsync(Arg.Any<GatewayConfiguration>(), Arg.Any<CancellationToken>())
+            .Returns(callInfo => callInfo.ArgAt<GatewayConfiguration>(0));
+        using var client = factory.CreateAuthenticatedClient();
+
+        using var response = await client.PostAsync(
+            Route,
+            Json("""{"name":"gw","providerType":"primary","priority":1,"modelId":"m","modelMappings":[{"match":" haiku ","modelId":"small"},{"match":"opus","modelId":"m"}],"credentials":{}}"""));
+
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        Assert.Equal(
+            """[{"match":"haiku","modelId":"small"},{"match":"opus","modelId":"m"}]""",
+            body.RootElement.GetProperty("modelMappings").GetRawText());
+    }
+
+    [Theory]
+    [InlineData("""[{"match":"  ","modelId":"small"}]""")]
+    [InlineData("""[{"match":"haiku"}]""")]
+    [InlineData("""[{"match":"haiku","modelId":"a"},{"match":"HAIKU","modelId":"b"}]""")]
+    [InlineData("[null]")]
+    public async Task Post_InvalidModelMappings_Returns400ProblemDetails_AndDoesNotSave(string mappings)
+    {
+        using var factory = new GatewayApiFactory();
+        factory.AddProvider("primary");
+        using var client = factory.CreateAuthenticatedClient();
+        var json = $$$"""{"name":"gw","providerType":"primary","priority":1,"modelId":"m","modelMappings":{{{mappings}}},"credentials":{}}""";
+
+        using var response = await client.PostAsync(Route, Json(json));
+
+        await AssertProblemDetailsAsync(response, HttpStatusCode.BadRequest, json);
+        await factory.Repository.DidNotReceiveWithAnyArgs().AddAsync(default!, default);
+    }
+
+    [Fact]
+    public async Task Put_EmptyModelMappings_ClearsThem_AndOmittedKeepsThem()
+    {
+        using var factory = new GatewayApiFactory();
+        var configuration = StoredConfiguration(factory, "gw");
+        configuration.UpdateModelMappings([new("haiku", "small")]);
+        using var client = factory.CreateAuthenticatedClient();
+
+        using var kept = await client.PutAsync($"{Route}/{configuration.Id}", Json("""{"name":"renamed"}"""));
+        using var keptBody = JsonDocument.Parse(await kept.Content.ReadAsStringAsync());
+        using var cleared = await client.PutAsync($"{Route}/{configuration.Id}", Json("""{"modelMappings":[]}"""));
+        using var clearedBody = JsonDocument.Parse(await cleared.Content.ReadAsStringAsync());
+
+        Assert.Equal(1, keptBody.RootElement.GetProperty("modelMappings").GetArrayLength());
+        Assert.Equal(0, clearedBody.RootElement.GetProperty("modelMappings").GetArrayLength());
+    }
+
+    [Fact]
     public async Task Put_ModelIdAlreadyAFallback_Returns400_UnlessTheFallbacksChangeToo()
     {
         using var factory = new GatewayApiFactory();

@@ -14,6 +14,9 @@ public sealed class GatewayConfigurationResponse
 
     /// <summary>Models tried in order on this gateway after <see cref="ModelId"/> failed with a model-specific error.</summary>
     public IReadOnlyList<string> FallbackModelIds { get; set; } = [];
+
+    /// <summary>Ordered rules replacing a client-requested model on the Messages relay (first match wins).</summary>
+    public IReadOnlyList<ModelMappingResponse> ModelMappings { get; set; } = [];
     public string EffortLevel { get; set; } = "";
     public bool UltraMode { get; set; }
 
@@ -55,6 +58,7 @@ public sealed class GatewayConfigurationResponse
             Priority = entity.Priority.Value,
             ModelId = entity.ModelId,
             FallbackModelIds = [.. entity.FallbackModelIds],
+            ModelMappings = [.. entity.ModelMappings.Select(mapping => (ModelMappingResponse)mapping)],
             EffortLevel = entity.EffortLevel.Value,
             UltraMode = entity.UltraMode,
             Enabled = entity.Enabled,

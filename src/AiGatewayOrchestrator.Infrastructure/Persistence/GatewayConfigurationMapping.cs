@@ -1,4 +1,6 @@
+using System.Text.Json;
 using AiGatewayOrchestrator.Domain.Entities;
+using AiGatewayOrchestrator.Domain.Records;
 using AiGatewayOrchestrator.Domain.ValueObjects;
 
 namespace AiGatewayOrchestrator.Infrastructure.Persistence;
@@ -6,6 +8,8 @@ namespace AiGatewayOrchestrator.Infrastructure.Persistence;
 /// <summary>
 /// Maps between the domain aggregate and its storage row. Credentials are encrypted on the
 /// way in and decrypted on the way out by the injected <see cref="GatewayCredentialsProtector"/>.
+/// The model mappings JSON uses its own storage shape, so renaming domain members never breaks
+/// rows already written.
 /// </summary>
 internal sealed class GatewayConfigurationMapping(GatewayCredentialsProtector credentialsProtector)
 {
@@ -22,7 +26,8 @@ internal sealed class GatewayConfigurationMapping(GatewayCredentialsProtector cr
             entity.CreatedAt,
             entity.UpdatedAt,
             entity.Enabled,
-            entity.FallbackModelIds);
+            entity.FallbackModelIds,
+            ReadModelMappings(entity.ModelMappingsJson));
 
     public GatewayConfigurationEntity ToEntity(GatewayConfiguration configuration) =>
         new()
@@ -33,6 +38,7 @@ internal sealed class GatewayConfigurationMapping(GatewayCredentialsProtector cr
             Priority = configuration.Priority.Value,
             ModelId = configuration.ModelId,
             FallbackModelIds = [.. configuration.FallbackModelIds],
+            ModelMappingsJson = WriteModelMappings(configuration.ModelMappings),
             EffortLevel = configuration.EffortLevel.Value,
             UltraMode = configuration.UltraMode,
             Enabled = configuration.Enabled,
@@ -43,4 +49,13 @@ internal sealed class GatewayConfigurationMapping(GatewayCredentialsProtector cr
 
     public string ProtectCredentials(GatewayConfiguration configuration) =>
         credentialsProtector.Protect(configuration.Credentials);
+
+    public static string WriteModelMappings(IEnumerable<ModelMapping> mappings) =>
+        JsonSerializer.Serialize(mappings.Select(mapping => new StoredModelMapping(mapping.Match, mapping.ModelId)));
+
+    private static IEnumerable<ModelMapping> ReadModelMappings(string json) =>
+        (JsonSerializer.Deserialize<List<StoredModelMapping>>(json) ?? [])
+            .Select(stored => new ModelMapping(stored.Match, stored.ModelId));
+
+    private sealed record StoredModelMapping(string Match, string ModelId);
 }

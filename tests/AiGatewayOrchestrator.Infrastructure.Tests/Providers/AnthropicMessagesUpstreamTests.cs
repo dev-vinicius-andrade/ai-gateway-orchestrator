@@ -216,6 +216,29 @@ public sealed class AnthropicMessagesUpstreamTests
     }
 
     [Fact]
+    public async Task SendAsync_WithoutDefaultEffort_ReplacesOnlyTheModel()
+    {
+        _handler.NextResponse = Sse("");
+
+        using var _ = await CreateSut().SendAsync(Request() with { ModelId = "claude-small", AddDefaultEffort = false });
+
+        var expected = ClientBody();
+        expected["model"] = "claude-small";
+        Assert.True(JsonNode.DeepEquals(expected, JsonNode.Parse(_handler.Body!)), _handler.Body);
+    }
+
+    [Fact]
+    public async Task SendAsync_WithoutDefaultEffort_StillKeepsClientEffort()
+    {
+        _handler.NextResponse = Sse("");
+        var body = ClientBody(""", "output_config": { "effort": "low" }""");
+
+        using var _ = await CreateSut().SendAsync(Request(body) with { AddDefaultEffort = false });
+
+        Assert.Equal("low", (string?)JsonNode.Parse(_handler.Body!)!["output_config"]!["effort"]);
+    }
+
+    [Fact]
     public async Task SendAsync_KeepsClientEffort()
     {
         _handler.NextResponse = Sse("");

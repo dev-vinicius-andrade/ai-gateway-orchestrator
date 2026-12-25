@@ -16,7 +16,8 @@ namespace AiGatewayOrchestrator.Infrastructure.Providers;
 /// is the client's, with <c>model</c> replaced by the attempt's model (the request's
 /// <see cref="UpstreamMessagesRequest.ModelId"/>, else the gateway's primary model) and, for
 /// <c>/v1/messages</c>, <c>output_config.effort</c> defaulted to the gateway's effort when the
-/// client set none. The HttpClient has no timeout (registered with an infinite one): the
+/// client set none (never for a mapped model, see
+/// <see cref="UpstreamMessagesRequest.AddDefaultEffort"/>). The HttpClient has no timeout (registered with an infinite one): the
 /// relay enforces first-event and idle timeouts through the cancellation token. A request of a
 /// later upstream session generation goes over that generation's own connections
 /// (<see cref="UpstreamSessionClients"/>).
@@ -74,7 +75,7 @@ internal sealed class AnthropicMessagesUpstream(
     {
         var body = request.Body.DeepClone().AsObject();
         body["model"] = request.ModelId ?? request.Gateway.ModelId;
-        if (request.Endpoint == AnthropicMessagesEndpoint.Messages)
+        if (request.Endpoint == AnthropicMessagesEndpoint.Messages && request.AddDefaultEffort)
             DefaultEffort(body, request.Gateway.EffortLevel.Value);
 
         return body;

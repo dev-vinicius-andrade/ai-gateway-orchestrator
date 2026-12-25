@@ -17,6 +17,12 @@ public sealed class InvalidGatewayConfigurationException(string reason) : Domain
     public static InvalidGatewayConfigurationException FallbackRepeatsPrimaryModel(string modelId) =>
         new($"Model '{modelId}' is the gateway's primary model and one of its fallback models; a model may appear only once.");
 
+    public static InvalidGatewayConfigurationException TooManyModelMappings(int max) =>
+        new($"Gateway configuration 'modelMappings' must list at most {max} mappings.");
+
+    public static InvalidGatewayConfigurationException DuplicateModelMappingMatch(string match) =>
+        new($"Gateway configuration 'modelMappings' matches '{match}' more than once.");
+
     public static InvalidGatewayConfigurationException ProviderTypeDisabled(string providerType) =>
         new($"Provider type '{providerType}' is disabled in the server configuration (Gateways:EnabledProviderTypes), so its gateways cannot be enabled.");
 

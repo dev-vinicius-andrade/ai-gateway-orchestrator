@@ -270,7 +270,7 @@ public sealed class RoutingEngine(
                 ModelFailoverPolicy.Classify(StatusOf(exception), exception.Message));
 
         private static string FailoverReasonOf(GatewayModelCandidate candidate, Exception exception) =>
-            candidate.HasFallbacks
+            candidate.HasAlternatives
                 ? $"{candidate.Gateway.ProviderType} ({candidate.ModelId}): {exception.Message}"
                 : $"{candidate.Gateway.ProviderType}: {exception.Message}";
     }

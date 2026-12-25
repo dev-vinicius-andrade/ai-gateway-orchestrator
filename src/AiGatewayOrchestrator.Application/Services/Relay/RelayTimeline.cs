@@ -7,7 +7,7 @@ namespace AiGatewayOrchestrator.Application.Services.Relay;
 /// <summary>
 /// The session timeline events of one relayed call. A switch or takeover is recorded when an
 /// attempt starts after a failed one. Attempt, switch, takeover and completion events carry the
-/// model the attempt used (a gateway may be tried with its primary model, then its fallbacks).
+/// model the attempt used (a gateway may be tried with a mapped model, its primary model, then its fallbacks).
 /// A muted timeline (count_tokens) records nothing; gateway health events are recorded by the
 /// health tracker either way.
 /// </summary>

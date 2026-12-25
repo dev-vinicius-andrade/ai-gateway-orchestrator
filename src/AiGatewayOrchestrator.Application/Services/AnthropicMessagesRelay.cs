@@ -27,6 +27,9 @@ namespace AiGatewayOrchestrator.Application.Services;
 /// failure means: a model-level failure (403, 404, 429, 529, a 400 mentioning the model) moves
 /// on to the gateway's next model; a gateway-level one (network error, timeout, 401, other
 /// 5xx, ...) skips the gateway's remaining models. Other 400s and 413 go back verbatim.</item>
+/// <item>When one of a gateway's model mappings matches the model the client asked for
+/// (<see cref="GatewayConfiguration.ModelsFor"/>), the mapped model is tried before the primary one,
+/// without the gateway's default effort.</item>
 /// <item>A gateway that dies in the middle of a streamed reply is taken over by the next
 /// candidate (see <see cref="MessagesStreamTakeover"/>) so the client still receives one complete message.</item>
 /// <item>When every gateway of a round failed, the relay waits (<see cref="MessagesRelayOptions.RetryDelays"/>)
@@ -222,7 +225,7 @@ public sealed class AnthropicMessagesRelay(
         GatewayHealthBoard board,
         CancellationToken cancellationToken)
     {
-        foreach (var candidate in GatewayModelCandidate.ListFor(gateway))
+        foreach (var candidate in GatewayModelCandidate.ListFor(gateway, call.RequestedModel))
         {
             var attempt = await TryCompleteAsync(call, candidate, board, cancellationToken);
             if (attempt.Verdict is not AttemptVerdict.NextModel)
@@ -328,7 +331,7 @@ public sealed class AnthropicMessagesRelay(
         MessagesStreamTakeover takeover,
         CancellationToken cancellationToken)
     {
-        foreach (var candidate in GatewayModelCandidate.ListFor(gateway))
+        foreach (var candidate in GatewayModelCandidate.ListFor(gateway, call.RequestedModel))
         {
             var verdict = await TryStreamAsync(call, candidate, board, takeover, cancellationToken);
             if (verdict is not AttemptVerdict.NextModel)
@@ -588,6 +591,7 @@ public sealed class AnthropicMessagesRelay(
         {
             SessionGeneration = generation,
             ModelId = candidate.ModelId,
+            AddDefaultEffort = !candidate.IsMapped,
         };
     }
 
@@ -799,6 +803,9 @@ public sealed class AnthropicMessagesRelay(
         long startedTimestamp)
     {
         public MessagesRelayRequest Request => request;
+
+        /// <summary>The model the client asked for, matched against each gateway's model mappings; null when it named none.</summary>
+        public string? RequestedModel { get; } = RelayJson.GetString(request.Body, "model");
         public AnthropicMessagesEndpoint Endpoint => endpoint;
         public IMessagesResponseSink Sink => sink;
         public RelayTimeline Timeline => timeline;
