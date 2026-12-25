@@ -51,7 +51,7 @@ The code lives in memory only: a restart replaces it, five wrong attempts replac
 
 - Manager UI: http://localhost:3000
 - API: http://localhost:8080 (every call except `GET /healthz` and the setup / login endpoints needs a session or an API key, see [Authentication](#authentication))
-- PostgreSQL: localhost:5432 (user/password/db `aigateway` / `aigateway_dev` / `aigateway`)
+- PostgreSQL: localhost:5432 (user/password/db `aigateway` / `aigateway_dev` / `aigateway`), reachable from this machine only. To reach it from other machines, change `POSTGRES_PASSWORD` and set `POSTGRES_BIND_ADDRESS=0.0.0.0`.
 
 Ports already taken on your machine? Override the host side with `POSTGRES_HOST_PORT`, `API_HOST_PORT` and `WEB_HOST_PORT` (defaults 5432, 8080, 3000).
 
@@ -74,7 +74,7 @@ cp .env.example .env        # set POSTGRES_PASSWORD (before the first start) and
 docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
 ```
 
-`docker-compose.prod.yml` runs the API as `Production`, requires `POSTGRES_PASSWORD` from `.env`, publishes PostgreSQL and the API on `127.0.0.1` only (browsers and Claude Code use the web port, where nginx proxies `/api` and `/v1`), and restarts every container after a crash or reboot. Add a TLS reverse proxy in front of the web port before reaching the UI over anything but localhost.
+`docker-compose.prod.yml` runs the API as `Production`, requires `POSTGRES_PASSWORD` from `.env`, publishes no host port for PostgreSQL or the API (browsers and Claude Code use the web port, where nginx proxies `/api` and `/v1`), and restarts every container after a crash or reboot. Add a TLS reverse proxy in front of the web port before reaching the UI over anything but localhost.
 
 Back up regularly and keep copies off the host:
 
@@ -134,7 +134,7 @@ ASP.NET configuration keys map to environment variables with `__` as the section
 | `Auth__ResetAdmin` | API | unset | Recovery only. `true` deletes every admin account at startup so first-run setup runs again with a new code (API keys and gateways are kept). Remove it after use, otherwise every restart deletes the admin again. |
 | `ForwardedHeaders__KnownNetworks` | API | `10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,fd00::/8` | Comma-separated CIDR ranges of reverse proxies whose `X-Forwarded-For` / `X-Forwarded-Proto` the API trusts (last hop only), so the login rate limit and logs see each client's address. Unset trusts nothing. An invalid range stops startup. |
 | `POSTGRES_PASSWORD` | compose | `aigateway_dev` | Database password, used by PostgreSQL and the API's connection string. PostgreSQL applies it only when it creates the `pgdata` volume. Required by `docker-compose.prod.yml`. |
-| `POSTGRES_BIND_ADDRESS`, `API_BIND_ADDRESS` | compose | `0.0.0.0` | Host interface the PostgreSQL and API ports listen on. `docker-compose.prod.yml` pins both to `127.0.0.1`. |
+| `POSTGRES_BIND_ADDRESS`, `API_BIND_ADDRESS` | compose | `127.0.0.1`, `0.0.0.0` | Host interface the PostgreSQL and API ports listen on. Set `POSTGRES_BIND_ADDRESS=0.0.0.0` to reach the database from other machines. No effect with `docker-compose.prod.yml`, which publishes neither port. |
 | `DataProtection__KeysPath` | API | `/keys` (volume `dpkeys`) | Directory for the ASP.NET Data Protection key ring used to encrypt stored credentials. Must be persistent. |
 | `ConnectionStrings__GatewayDb` | API | `Host=postgres;Port=5432;Database=aigateway;Username=aigateway;Password=aigateway_dev` | PostgreSQL connection string. |
 | `Summarization__BaseUrl` | API | empty | Optional. Base URL of an OpenAI-compatible endpoint used to summarize context on failover. |

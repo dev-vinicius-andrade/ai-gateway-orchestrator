@@ -15,7 +15,7 @@ strict in `web/`. Deployed via Docker Compose (postgres + api + web/nginx).
 ## What was done (recent history, newest first)
 
 - Production readiness — `docker-compose.prod.yml` (Production env, required DB password,
-  PostgreSQL/API on 127.0.0.1, restart policy), `.env.example`, trusted-proxy
+  no PostgreSQL/API host ports, restart policy), `.env.example`, trusted-proxy
   `X-Forwarded-For` for the login rate limit, `scripts/backup.sh` / `scripts/restore.sh`.
 - `99e26a4`–`5990643` — README-only: Buy Me a Coffee banner / star request.
 - `e357041` — Relay keeps retrying until a gateway answers, marks failing
@@ -106,7 +106,8 @@ npm run build
 npm test -- --run
 
 # Full stack
-docker compose up --build              # UI :3000, API :8080, PG :5432
+docker compose up --build              # UI :3000, API :8080, PG 127.0.0.1:5432
+# PG from other machines: POSTGRES_BIND_ADDRESS=0.0.0.0 (change POSTGRES_PASSWORD first)
 # Podman: POSTGRES_HOST_PORT=15432 API_HOST_PORT=18080 WEB_HOST_PORT=13000 \
 #         podman-compose -p aigw up -d --build
 
