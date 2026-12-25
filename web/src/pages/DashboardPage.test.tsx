@@ -34,6 +34,7 @@ function config(
     priority,
     modelId: "test-model",
     fallbackModelIds: [],
+    modelMappings: [],
     effortLevel: "medium",
     ultraMode,
     enabled: true,

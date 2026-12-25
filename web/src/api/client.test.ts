@@ -16,6 +16,7 @@ const gateway: GatewayConfiguration = {
   priority: 1,
   modelId: "claude-fable-5-2",
   fallbackModelIds: [],
+  modelMappings: [],
   effortLevel: "high",
   ultraMode: false,
   enabled: true,
@@ -235,6 +236,31 @@ describe("HttpApiClient", () => {
 
   it("rejects a gateway whose fallbackModelIds is not a list of strings", async () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(jsonResponse({ ...gateway, fallbackModelIds: "model-b" })));
+
+    await expect(client.getGatewayConfiguration("gw-1")).rejects.toThrow(/unexpected payload/);
+  });
+
+  it.each([undefined, null])("normalizes missing model mappings (%s) to an empty list (older backend)", async (missing) => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(jsonResponse({ ...gateway, modelMappings: missing })));
+
+    await expect(client.getGatewayConfiguration("gw-1")).resolves.toEqual({ ...gateway, modelMappings: [] });
+  });
+
+  it("keeps the stored model mappings in order", async () => {
+    const stored = {
+      ...gateway,
+      modelMappings: [
+        { match: "haiku", modelId: "model-b" },
+        { match: "opus", modelId: "model-a" },
+      ],
+    };
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(jsonResponse(stored)));
+
+    await expect(client.getGatewayConfiguration("gw-1")).resolves.toEqual(stored);
+  });
+
+  it.each(["haiku", [{ match: "haiku" }], [null]])("rejects malformed model mappings %j", async (modelMappings) => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(jsonResponse({ ...gateway, modelMappings })));
 
     await expect(client.getGatewayConfiguration("gw-1")).rejects.toThrow(/unexpected payload/);
   });

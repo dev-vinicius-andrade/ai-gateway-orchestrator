@@ -32,6 +32,7 @@ function gateway(overrides: Partial<GatewayConfiguration> = {}): GatewayConfigur
     priority: 1,
     modelId: "model-a",
     fallbackModelIds: [],
+    modelMappings: [],
     effortLevel: "high",
     ultraMode: false,
     enabled: true,

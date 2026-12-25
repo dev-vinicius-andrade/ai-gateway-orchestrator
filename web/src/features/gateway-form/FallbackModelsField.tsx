@@ -2,6 +2,7 @@ import { useState, type KeyboardEvent } from "react";
 
 import { Field, fieldDescriptionId } from "../../components/Field";
 import { gatewayFormContent as content } from "./content";
+import { moved } from "./listOrder";
 import { ModelCombobox } from "./ModelCombobox";
 import type { ModelOptionGroup } from "./modelOptions";
 import { fallbackCandidateError } from "./validation";
@@ -20,13 +21,6 @@ export interface FallbackModelsFieldProps {
 }
 
 const ADD_INPUT_ID = "fallback-model-add";
-
-function moved(list: readonly string[], from: number, to: number): string[] {
-  const next = [...list];
-  const [item] = next.splice(from, 1);
-  next.splice(to, 0, item);
-  return next;
-}
 
 /**
  * Ordered fallback models: an add control reusing the model combobox, then

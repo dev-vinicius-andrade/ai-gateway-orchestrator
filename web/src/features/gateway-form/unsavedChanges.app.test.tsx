@@ -161,3 +161,36 @@ describe("unsaved changes include the fallback models", () => {
     await waitFor(() => expect(router.state.location.pathname).toBe("/history"));
   });
 });
+
+describe("unsaved changes include the model mappings", () => {
+  async function typeMapping(user: ReturnType<typeof userEvent.setup>) {
+    await user.type(screen.getByLabelText("Requested model contains"), "haiku");
+    await user.type(screen.getByLabelText("Use model"), "model-b");
+  }
+
+  it.each([
+    ["an added mapping", true],
+    ["unadded text", false],
+  ])("%s marks the form dirty", async (_case, added) => {
+    const { user, router } = await openEditForm();
+    await typeMapping(user);
+    if (added) await user.click(screen.getByRole("button", { name: "Add mapping" }));
+
+    await user.click(screen.getByRole("link", { name: "History" }));
+
+    expect(discardDialog()).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe("/gateways/gw-1/edit");
+  });
+
+  it("removing every added mapping leaves the form clean", async () => {
+    const { user, router } = await openEditForm();
+    await typeMapping(user);
+    await user.click(screen.getByRole("button", { name: "Add mapping" }));
+    await user.click(screen.getByRole("button", { name: "Remove mapping haiku" }));
+
+    await user.click(screen.getByRole("link", { name: "History" }));
+
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    await waitFor(() => expect(router.state.location.pathname).toBe("/history"));
+  });
+});

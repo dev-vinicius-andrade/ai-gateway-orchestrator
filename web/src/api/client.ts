@@ -22,6 +22,7 @@ import type {
   ModelCatalogGroup,
   ModelCatalogRequest,
   ModelInfo,
+  ModelMapping,
   ProblemDetails,
   PromptRequest,
   PromptResponse,
@@ -77,6 +78,16 @@ function isStringArray(value: unknown): boolean {
   return Array.isArray(value) && value.every((item) => typeof item === "string");
 }
 
+function isModelMappingLike(value: unknown): boolean {
+  if (value === null || typeof value !== "object") return false;
+  const candidate = value as Record<string, unknown>;
+  return typeof candidate.match === "string" && typeof candidate.modelId === "string";
+}
+
+function isModelMappingsOrMissing(value: unknown): boolean {
+  return value === undefined || value === null || (Array.isArray(value) && value.every(isModelMappingLike));
+}
+
 /**
  * Gateway with the enable flags and credential summary checked; older
  * backends omit them.
@@ -89,6 +100,7 @@ function isGatewayWithFlagsLike(value: unknown): boolean {
     isBooleanOrMissing(candidate.providerTypeEnabled) &&
     (candidate.credentialKeys === undefined || isStringArray(candidate.credentialKeys)) &&
     (candidate.fallbackModelIds === undefined || candidate.fallbackModelIds === null || isStringArray(candidate.fallbackModelIds)) &&
+    isModelMappingsOrMissing(candidate.modelMappings) &&
     (candidate.baseUrl === undefined || isStringOrNull(candidate.baseUrl)) &&
     (candidate.health === undefined || candidate.health === null || isGatewayHealthLike(candidate.health))
   );
@@ -192,9 +204,10 @@ function eventsQueryString({ after, limit }: EventsQuery): string {
 
 type GatewayPayload = Omit<
   GatewayConfiguration,
-  "enabled" | "providerTypeEnabled" | "credentialKeys" | "baseUrl" | "fallbackModelIds"
+  "enabled" | "providerTypeEnabled" | "credentialKeys" | "baseUrl" | "fallbackModelIds" | "modelMappings"
 > & {
   fallbackModelIds?: string[] | null;
+  modelMappings?: ModelMapping[] | null;
   enabled?: boolean;
   providerTypeEnabled?: boolean;
   credentialKeys?: string[];
@@ -215,6 +228,7 @@ function normalizeGateway(value: unknown): GatewayConfiguration {
     credentialKeys: payload.credentialKeys ?? [],
     baseUrl: payload.baseUrl ?? null,
     fallbackModelIds: payload.fallbackModelIds ?? [],
+    modelMappings: payload.modelMappings ?? [],
   };
 }
 

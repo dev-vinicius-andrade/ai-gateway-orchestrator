@@ -169,6 +169,11 @@
   min-width: 0;
 }
 
+/* The mapping add row reuses the credential row; its cells may shrink to fit. */
+.fallback-models .credentials-editor__row > div {
+  min-width: 0;
+}
+
 .fallback-models__empty {
   margin: 0;
   font-size: 13px;

@@ -14,6 +14,7 @@ function config(id: string, priority: number, overrides: Partial<GatewayConfigur
     priority,
     modelId: "model-a",
     fallbackModelIds: [],
+    modelMappings: [],
     effortLevel: "high",
     ultraMode: false,
     enabled: true,

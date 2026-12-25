@@ -12,6 +12,7 @@ function config(id: string, priority: number): GatewayConfiguration {
     priority,
     modelId: "model-a",
     fallbackModelIds: [],
+    modelMappings: [],
     effortLevel: "high",
     ultraMode: false,
     enabled: true,

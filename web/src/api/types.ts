@@ -2,6 +2,12 @@
 export type ProviderType = "anthropic-subscription" | "anthropic-api-key" | "api-key";
 export type EffortLevel = "low" | "medium" | "high" | "max";
 
+/** Requests whose model name contains `match` (ignoring case) use `modelId`. */
+export interface ModelMapping {
+  match: string;
+  modelId: string;
+}
+
 export interface GatewayConfiguration {
   id: string;
   name: string;
@@ -17,6 +23,11 @@ export interface GatewayConfiguration {
    * gateway. Older backends omit it; the client normalizes that to [].
    */
   fallbackModelIds: string[];
+  /**
+   * Requested model text to the model used instead; the first match wins.
+   * Older backends omit it; the client normalizes that to [].
+   */
+  modelMappings: ModelMapping[];
   effortLevel: EffortLevel;
   ultraMode: boolean;
   /** The per-gateway switch. Older backends omit it; the client normalizes that to true. */
@@ -267,6 +278,8 @@ export interface CreateGatewayConfigurationRequest {
   modelId: string;
   /** Ordered fallback models; omitted means none. */
   fallbackModelIds?: string[];
+  /** Ordered model mappings; omitted means none. */
+  modelMappings?: ModelMapping[];
   effortLevel: EffortLevel;
   ultraMode: boolean;
   /** Omitted means enabled. */
@@ -280,6 +293,8 @@ export interface UpdateGatewayConfigurationRequest {
   modelId?: string;
   /** Omitted keeps the stored list; [] clears it. */
   fallbackModelIds?: string[];
+  /** Omitted keeps the stored list; [] clears it. */
+  modelMappings?: ModelMapping[];
   effortLevel?: EffortLevel;
   ultraMode?: boolean;
   /** Omitted keeps the stored value. */

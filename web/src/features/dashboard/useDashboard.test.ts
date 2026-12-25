@@ -29,6 +29,7 @@ function config(name: string, priority: number, ultraMode = false, updatedAt = "
     priority,
     modelId: "claude-fable-5-2",
     fallbackModelIds: [],
+    modelMappings: [],
     effortLevel: "medium",
     ultraMode,
     enabled: true,

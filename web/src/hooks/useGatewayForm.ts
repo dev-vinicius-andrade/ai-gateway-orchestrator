@@ -1,6 +1,6 @@
 import { useCallback, useMemo, useState } from "react";
 
-import type { CreateGatewayConfigurationRequest, Credentials, EffortLevel, GatewayConfiguration, ProviderType, UpdateGatewayConfigurationRequest } from "../api/types";
+import type { CreateGatewayConfigurationRequest, Credentials, EffortLevel, GatewayConfiguration, ModelMapping, ProviderType, UpdateGatewayConfigurationRequest } from "../api/types";
 import { typedSchemaCredentials } from "../features/gateway-form/credentialSchema";
 import { makeInitialValues, prefilledCredentials, validateGatewayForm, type GatewayFormField, type GatewayFormErrors, type GatewayFormValidationOptions, type GatewayFormValues } from "../features/gateway-form/validation";
 
@@ -10,6 +10,17 @@ function trimmedModels(models: readonly string[]): string[] {
 
 function sameList(a: readonly string[], b: readonly string[]): boolean {
   return a.length === b.length && a.every((item, index) => item === b[index]);
+}
+
+function trimmedMappings(mappings: readonly ModelMapping[]): ModelMapping[] {
+  return mappings.map(({ match, modelId }) => ({ match: match.trim(), modelId: modelId.trim() }));
+}
+
+function sameMappings(a: readonly ModelMapping[], b: readonly ModelMapping[]): boolean {
+  return (
+    a.length === b.length &&
+    a.every((mapping, index) => mapping.match === b[index].match && mapping.modelId === b[index].modelId)
+  );
 }
 
 function trimCredentials(credentials: Credentials): Credentials {
@@ -48,6 +59,7 @@ export function useGatewayForm(initial?: GatewayFormValues, options: GatewayForm
   /** `schemaKeys`: the credential keys of the current provider type's schema. */
   const createRequest = useCallback((schemaKeys: readonly string[] = []): CreateGatewayConfigurationRequest => {
     const fallbackModelIds = trimmedModels(values.fallbackModelIds);
+    const modelMappings = trimmedMappings(values.modelMappings);
     return {
       name: values.name.trim(),
       // validate() rejects anything but a ProviderType before a create request.
@@ -55,6 +67,7 @@ export function useGatewayForm(initial?: GatewayFormValues, options: GatewayForm
       priority: Number(values.priority),
       modelId: values.modelId.trim(),
       ...(fallbackModelIds.length > 0 ? { fallbackModelIds } : {}),
+      ...(modelMappings.length > 0 ? { modelMappings } : {}),
       effortLevel: values.effortLevel,
       ultraMode: values.ultraMode,
       enabled: values.enabled,
@@ -73,6 +86,8 @@ export function useGatewayForm(initial?: GatewayFormValues, options: GatewayForm
       if (values.modelId.trim() !== config.modelId) req.modelId = values.modelId.trim();
       const fallbackModelIds = trimmedModels(values.fallbackModelIds);
       if (!sameList(fallbackModelIds, config.fallbackModelIds ?? [])) req.fallbackModelIds = fallbackModelIds;
+      const modelMappings = trimmedMappings(values.modelMappings);
+      if (!sameMappings(modelMappings, config.modelMappings ?? [])) req.modelMappings = modelMappings;
       if (values.effortLevel !== config.effortLevel) req.effortLevel = values.effortLevel as EffortLevel;
       if (values.ultraMode !== config.ultraMode) req.ultraMode = values.ultraMode;
       if (values.enabled !== config.enabled) req.enabled = values.enabled;

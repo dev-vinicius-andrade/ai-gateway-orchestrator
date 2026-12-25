@@ -33,6 +33,7 @@ function config(overrides: Partial<GatewayConfiguration> = {}): GatewayConfigura
     priority: 1,
     modelId: "claude-fable-5-2",
     fallbackModelIds: [],
+    modelMappings: [],
     effortLevel: "medium",
     ultraMode: false,
     enabled: true,

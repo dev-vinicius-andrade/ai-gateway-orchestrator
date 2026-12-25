@@ -13,6 +13,7 @@ import { FallbackModelsField } from "./FallbackModelsField";
 import { missingRequiredKeys, typedSchemaCredentials } from "./credentialSchema";
 import { gatewayFormContent as content } from "./content";
 import { ModelCombobox } from "./ModelCombobox";
+import { ModelMappingsField } from "./ModelMappingsField";
 import { modelOptionGroups, ultraModeAvailable } from "./modelOptions";
 import { useModelCatalog, type FetchModelCatalog, type ModelCatalogState } from "./useModelCatalog";
 import { useModelList, type ModelListState, type PreviewModels } from "./useModelList";
@@ -347,6 +348,16 @@ export function GatewayForm({ config, fetchModels, previewModels, onSubmit, onCa
         groups={modelGroups}
         loading={modelsLoading || catalog.state.status === "loading"}
         error={fieldError("fallbackModelIds")}
+      />
+
+      <ModelMappingsField
+        value={form.values.modelMappings}
+        onChange={(value) => form.setField("modelMappings", value)}
+        draft={form.values.mappingDraft}
+        onDraftChange={(draft) => form.setField("mappingDraft", draft)}
+        groups={modelGroups}
+        loading={modelsLoading || catalog.state.status === "loading"}
+        error={form.errors.mappingDraft ?? fieldError("modelMappings")}
       />
 
       <Field label={content.effortLabel} htmlFor="effortLevel" error={fieldError("effortLevel")}>

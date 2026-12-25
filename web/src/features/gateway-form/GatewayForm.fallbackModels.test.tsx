@@ -21,6 +21,7 @@ const config: GatewayConfiguration = {
   priority: 2,
   modelId: "model-a",
   fallbackModelIds: ["model-b", "model-c"],
+  modelMappings: [],
   effortLevel: "high",
   ultraMode: true,
   enabled: true,

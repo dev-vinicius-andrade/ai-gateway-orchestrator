@@ -17,6 +17,7 @@ function gateway(id: string, name: string, priority: number, extra: Partial<Fixt
     priority,
     modelId: "claude-opus-5-5",
     fallbackModelIds: [],
+    modelMappings: [],
     effortLevel: "high",
     ultraMode: false,
     createdAt: "2026-01-01T00:00:00Z",

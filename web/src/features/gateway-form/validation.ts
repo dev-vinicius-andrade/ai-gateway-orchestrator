@@ -1,4 +1,4 @@
-import type { Credentials, EffortLevel, ProviderType } from "../../api/types";
+import type { Credentials, EffortLevel, ModelMapping, ProviderType } from "../../api/types";
 import { gatewayFormContent as content } from "./content";
 
 export const EFFORT_LEVELS: readonly EffortLevel[] = ["low", "medium", "high", "max"];
@@ -9,6 +9,8 @@ export type GatewayFormField =
   | "priority"
   | "modelId"
   | "fallbackModelIds"
+  | "modelMappings"
+  | "mappingDraft"
   | "effortLevel"
   | "providerType";
 
@@ -23,6 +25,10 @@ export interface GatewayFormValues {
   modelId: string;
   /** Ordered fallback models, tried on this gateway after `modelId`. */
   fallbackModelIds: string[];
+  /** Ordered model mappings; the first match wins. */
+  modelMappings: ModelMapping[];
+  /** Text in the mapping add row: never sent, and it blocks submit until added or cleared. */
+  mappingDraft: ModelMapping;
   effortLevel: EffortLevel;
   ultraMode: boolean;
   /** The per-gateway switch; new gateways start on. */
@@ -44,6 +50,8 @@ export function nextDefaultPriority(configs: readonly { priority: number }[]): n
   return configs.reduce((highest, config) => Math.max(highest, config.priority), 0) + 1;
 }
 
+export const EMPTY_MAPPING: ModelMapping = { match: "", modelId: "" };
+
 export function makeInitialValues(priority = 1): GatewayFormValues {
   return {
     name: "",
@@ -51,6 +59,8 @@ export function makeInitialValues(priority = 1): GatewayFormValues {
     priority: String(priority),
     modelId: "",
     fallbackModelIds: [],
+    modelMappings: [],
+    mappingDraft: EMPTY_MAPPING,
     effortLevel: "medium",
     ultraMode: false,
     enabled: true,
@@ -71,6 +81,7 @@ export function valuesFromConfig(config: {
   priority: number;
   modelId: string;
   fallbackModelIds?: readonly string[] | null;
+  modelMappings?: readonly ModelMapping[] | null;
   effortLevel: EffortLevel;
   ultraMode: boolean;
   enabled: boolean;
@@ -82,6 +93,8 @@ export function valuesFromConfig(config: {
     priority: String(config.priority),
     modelId: config.modelId,
     fallbackModelIds: [...(config.fallbackModelIds ?? [])],
+    modelMappings: [...(config.modelMappings ?? [])],
+    mappingDraft: EMPTY_MAPPING,
     effortLevel: config.effortLevel,
     ultraMode: config.ultraMode,
     enabled: config.enabled,
@@ -124,6 +137,57 @@ export function fallbackListError(list: readonly string[], primary: string): str
   return undefined;
 }
 
+/** Server limits on the model mappings. */
+export const MAX_MODEL_MAPPINGS = 10;
+export const MAX_MAPPING_MATCH_LENGTH = 64;
+
+/** A mapping problem and the add-row input it belongs to. */
+export interface MappingError {
+  field: keyof ModelMapping;
+  message: string;
+}
+
+/** Why one mapping cannot be in the list next to `others`, or undefined. */
+function mappingEntryError(entry: ModelMapping, others: readonly ModelMapping[]): MappingError | undefined {
+  const messages = content.validation.mapping;
+  const match = entry.match.trim();
+  const modelId = entry.modelId.trim();
+  if (match === "") return { field: "match", message: messages.matchBlank };
+  if (match.length > MAX_MAPPING_MATCH_LENGTH) {
+    return { field: "match", message: messages.matchTooLong(MAX_MAPPING_MATCH_LENGTH) };
+  }
+  if (others.some((other) => sameModel(match, other.match))) {
+    return { field: "match", message: messages.duplicate(match) };
+  }
+  if (modelId === "") return { field: "modelId", message: messages.modelBlank };
+  if (modelId.length > MAX_MODEL_ID_LENGTH) {
+    return { field: "modelId", message: messages.modelTooLong(MAX_MODEL_ID_LENGTH) };
+  }
+  return undefined;
+}
+
+/** Why `candidate` cannot be added to `list`, or undefined when it can. */
+export function mappingCandidateError(candidate: ModelMapping, list: readonly ModelMapping[]): MappingError | undefined {
+  if (list.length >= MAX_MODEL_MAPPINGS) {
+    return { field: "match", message: content.validation.mapping.tooMany(MAX_MODEL_MAPPINGS) };
+  }
+  return mappingEntryError(candidate, list);
+}
+
+/** The first problem of the whole list (mirrors the server), or undefined. */
+export function mappingListError(list: readonly ModelMapping[]): string | undefined {
+  if (list.length > MAX_MODEL_MAPPINGS) return content.validation.mapping.tooMany(MAX_MODEL_MAPPINGS);
+  for (const [index, entry] of list.entries()) {
+    const error = mappingEntryError(entry, list.slice(0, index));
+    if (error !== undefined) return error.message;
+  }
+  return undefined;
+}
+
+function hasPendingMapping(draft: ModelMapping): boolean {
+  return draft.match.trim() !== "" || draft.modelId.trim() !== "";
+}
+
 export interface CredentialRowIssues {
   incomplete: number;
   duplicateKeys: number;
@@ -154,6 +218,9 @@ export function validateGatewayForm(
   if (values.modelId.trim() === "") errors.modelId = content.validation.modelRequired;
   const fallbackError = fallbackListError(values.fallbackModelIds, values.modelId);
   if (fallbackError !== undefined) errors.fallbackModelIds = fallbackError;
+  const mappingError = mappingListError(values.modelMappings);
+  if (mappingError !== undefined) errors.modelMappings = mappingError;
+  if (hasPendingMapping(values.mappingDraft)) errors.mappingDraft = content.validation.mapping.pending;
 
   const priority = Number(values.priority);
   if (values.priority.trim() === "" || !Number.isInteger(priority) || priority < 1) {

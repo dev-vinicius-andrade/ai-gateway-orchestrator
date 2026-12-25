@@ -211,9 +211,9 @@ export interface PreviewCall {
  */
 export type GatewayFixture = Omit<
   GatewayConfiguration,
-  "enabled" | "providerTypeEnabled" | "credentialKeys" | "baseUrl" | "fallbackModelIds"
+  "enabled" | "providerTypeEnabled" | "credentialKeys" | "baseUrl" | "fallbackModelIds" | "modelMappings"
 > &
-  Partial<Pick<GatewayConfiguration, "enabled" | "providerTypeEnabled" | "credentialKeys" | "baseUrl" | "fallbackModelIds">>;
+  Partial<Pick<GatewayConfiguration, "enabled" | "providerTypeEnabled" | "credentialKeys" | "baseUrl" | "fallbackModelIds" | "modelMappings">>;
 
 function withEnableFlags(config: GatewayFixture): GatewayConfiguration {
   return {
@@ -224,6 +224,7 @@ function withEnableFlags(config: GatewayFixture): GatewayConfiguration {
     credentialKeys: config.credentialKeys ?? requiredKeys(config.providerType),
     baseUrl: config.baseUrl ?? null,
     fallbackModelIds: config.fallbackModelIds ?? [],
+    modelMappings: config.modelMappings ?? [],
   };
 }
 
