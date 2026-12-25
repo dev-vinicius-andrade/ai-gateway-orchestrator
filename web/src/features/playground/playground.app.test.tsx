@@ -18,6 +18,9 @@ function failoverEntry(id: string): RoutingHistoryEntry {
     servedByGatewayName: "Backup",
     modelUsed: "gpt-x",
     tokensUsed: 42,
+    inputTokens: null,
+    cacheReadTokens: null,
+    cacheWriteTokens: null,
     durationMs: 120,
     attempts: [
       { order: 1, gatewayId: "gw-1", gatewayName: "Primary", providerType: "api-key", succeeded: false, failureMessage: "timed out", modelId: null },

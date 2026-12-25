@@ -13,6 +13,7 @@ import type {
   ModelInfo,
   PromptResponse,
   RoutingHistoryEntry,
+  UsageReport,
 } from "../api/types";
 import type { AuthState } from "../features/auth/AuthProvider";
 
@@ -50,6 +51,11 @@ export interface StubOptions {
   rejectPost?: boolean;
   /** Entries returned by GET /api/routing-history. */
   routingHistory?: RoutingHistoryEntry[];
+  /**
+   * Answers GET /api/usage. A plain object is the 200 body; a function
+   * decides per call (it may return a pending promise). Default: no usage.
+   */
+  usage?: UsageReport | Record<string, unknown> | ((days: number) => Response | Promise<Response>);
   /** 200 body of POST /api/prompts. */
   promptResponse?: PromptResponse;
   /** Error status of POST /api/prompts, answered with promptProblem. */
@@ -120,6 +126,11 @@ export interface StubOptions {
     | ((call: EventsCall) => Response | Promise<Response>);
   /** Answers GET /api/events/recent: a list (sent as-is) or a per-call answer. Default: []. */
   recentEvents?: unknown[] | ((call: EventsCall) => Response | Promise<Response>);
+}
+
+/** GET /api/usage body for a period in which nothing was routed. */
+export function emptyUsage(days: number): UsageReport {
+  return { days, from: "2026-06-01", to: "2026-06-01", gateways: [] };
 }
 
 export interface EventsCall {
@@ -622,6 +633,13 @@ export function installFetchStub(options: StubOptions = {}) {
 
     if (url.startsWith("/api/routing-history") && method === "GET") {
       return jsonResponse(200, options.routingHistory ?? []);
+    }
+
+    if (url.startsWith("/api/usage?") && method === "GET") {
+      const days = Number(new URL(url, "http://localhost").searchParams.get("days"));
+      const answer = options.usage;
+      if (typeof answer === "function") return answer(days);
+      return jsonResponse(200, answer ?? emptyUsage(days));
     }
 
     if ((url === "/api/models/catalog" || url.startsWith("/api/models/catalog?")) && method === "GET") {

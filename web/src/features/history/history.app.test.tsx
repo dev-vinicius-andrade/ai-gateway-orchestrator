@@ -13,6 +13,9 @@ const servedEntry: RoutingHistoryEntry = {
   servedByGatewayName: "Alpha",
   modelUsed: "claude-fable-5-2",
   tokensUsed: 42,
+  inputTokens: null,
+  cacheReadTokens: null,
+  cacheWriteTokens: null,
   durationMs: 310,
   attempts: [
     {

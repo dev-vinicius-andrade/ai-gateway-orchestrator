@@ -7,6 +7,7 @@ import { Spinner } from "../components/Spinner";
 import { StatusBadge, type StatusBadgeTone } from "../components/StatusBadge";
 import { historyContent as content } from "../features/history/content";
 import "../features/history/history.css";
+import { UsageSection } from "../features/history/UsageSection";
 import { useEntryDeepLink, useRevealOnDeepLink } from "../features/history/useEntryDeepLink";
 import {
   classifyEntry,
@@ -15,6 +16,7 @@ import {
   type RoutingResult,
   useRoutingHistory,
 } from "../features/history/useRoutingHistory";
+import { useUsage } from "../features/history/useUsage";
 
 const RESULT_TONE: Record<RoutingResult, StatusBadgeTone> = {
   clean: "ok",
@@ -88,6 +90,23 @@ function AttemptList({ entry }: { entry: RoutingHistoryEntry }) {
   );
 }
 
+function tokenParts(entry: RoutingHistoryEntry): string[] {
+  const { input, cacheRead, cacheWrite, output } = content.tokens;
+  const parts: [number | null, (count: string) => string][] = [
+    [entry.inputTokens, input],
+    [entry.cacheReadTokens, cacheRead],
+    [entry.cacheWriteTokens, cacheWrite],
+    [entry.tokensUsed, output],
+  ];
+  return parts.flatMap(([count, label]) => (count === null ? [] : [label(count.toLocaleString())]));
+}
+
+function TokenLine({ entry }: { entry: RoutingHistoryEntry }) {
+  const parts = tokenParts(entry);
+  if (parts.length === 0) return null;
+  return <p className="history-row__tokens">{parts.join(content.modelSeparator)}</p>;
+}
+
 interface HistoryRowProps {
   entry: RoutingHistoryEntry;
   /** True while `?entry=` names this row and it has not been revealed yet. */
@@ -120,6 +139,7 @@ function ExpandableRow({ entry, deepLinked, onDeepLinkApplied }: HistoryRowProps
       </button>
       <div id={detailId} className="history-row__detail" hidden={!expanded}>
         <AttemptList entry={entry} />
+        <TokenLine entry={entry} />
       </div>
     </li>
   );
@@ -151,59 +171,71 @@ function HistoryRow(props: HistoryRowProps) {
   return isExpandable(props.entry) ? <ExpandableRow {...props} /> : <PlainRow {...props} />;
 }
 
-export function HistoryPage() {
-  const { state, entries, reload } = useRoutingHistory();
+interface HistoryEntriesProps {
+  history: ReturnType<typeof useRoutingHistory>;
+  onRefresh(): void;
+}
+
+function HistoryEntries({ history, onRefresh }: HistoryEntriesProps) {
+  const { state, entries, reload } = history;
   const { pendingId, markApplied } = useEntryDeepLink();
 
   if (state.status === "loading") {
     return (
-      <section className="history" aria-busy="true">
-        <h1 className="history__heading">{content.heading}</h1>
+      <div aria-busy="true">
         <Spinner />
-      </section>
+      </div>
     );
   }
 
-  if (state.status === "error") {
-    return (
-      <section className="history">
-        <h1 className="history__heading">{content.heading}</h1>
-        <ErrorState error={state.error} onRetry={reload} />
-      </section>
-    );
-  }
+  if (state.status === "error") return <ErrorState error={state.error} onRetry={reload} />;
 
   if (entries.length === 0) {
     return (
-      <section className="history">
-        <h1 className="history__heading">{content.heading}</h1>
-        <EmptyState
-          title={content.empty.title}
-          description={content.empty.description}
-          action={{ label: content.empty.actionLabel, onClick: reload }}
-        />
-      </section>
+      <EmptyState
+        title={content.empty.title}
+        description={content.empty.description}
+        action={{ label: content.empty.actionLabel, onClick: onRefresh }}
+      />
     );
   }
+
+  return (
+    <ul className="history__rows" aria-label={content.heading}>
+      {entries.map((entry) => (
+        <HistoryRow
+          key={entry.id}
+          entry={entry}
+          deepLinked={entry.id === pendingId}
+          onDeepLinkApplied={markApplied}
+        />
+      ))}
+    </ul>
+  );
+}
+
+export function HistoryPage() {
+  const history = useRoutingHistory();
+  const usage = useUsage();
+  const hasEntries = history.entries.length > 0;
+
+  const refresh = () => {
+    history.reload();
+    usage.reload();
+  };
 
   return (
     <section className="history">
       <div className="history__header">
         <h1 className="history__heading">{content.heading}</h1>
-        <button type="button" className="button button--secondary" onClick={reload}>
-          {content.refetchLabel}
-        </button>
+        {hasEntries ? (
+          <button type="button" className="button button--secondary" onClick={refresh}>
+            {content.refetchLabel}
+          </button>
+        ) : null}
       </div>
-      <ul className="history__rows" aria-label={content.heading}>
-        {entries.map((entry) => (
-          <HistoryRow
-            key={entry.id}
-            entry={entry}
-            deepLinked={entry.id === pendingId}
-            onDeepLinkApplied={markApplied}
-          />
-        ))}
-      </ul>
+      <UsageSection usage={usage} />
+      <HistoryEntries history={history} onRefresh={refresh} />
     </section>
   );
 }

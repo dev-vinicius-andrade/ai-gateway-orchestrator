@@ -221,10 +221,43 @@ export interface RoutingHistoryEntry {
   servedByGatewayId: string | null;
   servedByGatewayName: string | null;
   modelUsed: string | null;
+  /** Output tokens. */
   tokensUsed: number | null;
+  /** The three below are null when not recorded (older entries and backends). */
+  inputTokens: number | null;
+  cacheReadTokens: number | null;
+  cacheWriteTokens: number | null;
   durationMs: number;
   /** In the order tried. */
   attempts: RoutingAttempt[];
+}
+
+/** Summed requests and tokens. */
+export interface UsageTotals {
+  requests: number;
+  inputTokens: number;
+  cacheReadTokens: number;
+  cacheWriteTokens: number;
+  outputTokens: number;
+}
+
+export interface ModelUsage extends UsageTotals {
+  modelId: string;
+}
+
+export interface GatewayUsage extends UsageTotals {
+  gatewayId: string;
+  gatewayName: string;
+  models: ModelUsage[];
+}
+
+/** Token usage over the last `days` UTC days, today included; sorted by the server. */
+export interface UsageReport {
+  days: number;
+  /** YYYY-MM-DD, UTC. */
+  from: string;
+  to: string;
+  gateways: GatewayUsage[];
 }
 
 export interface CreateGatewayConfigurationRequest {

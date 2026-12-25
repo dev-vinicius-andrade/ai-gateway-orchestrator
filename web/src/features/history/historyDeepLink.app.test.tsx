@@ -27,6 +27,9 @@ function entry(id: string, minute: number, attempts: RoutingAttempt[]): RoutingH
     servedByGatewayName: served?.gatewayName ?? null,
     modelUsed: served ? "gpt-x" : null,
     tokensUsed: served ? 10 : null,
+    inputTokens: null,
+    cacheReadTokens: null,
+    cacheWriteTokens: null,
     durationMs: 100,
     attempts,
   };

@@ -395,9 +395,9 @@ describe("HttpApiClient", () => {
     const fetchMock = vi.fn().mockResolvedValue(jsonResponse([entry]));
     vi.stubGlobal("fetch", fetchMock);
 
-    // An older backend omits the attempt's model: it is normalized to null.
+    // An older backend omits the attempt's model and the newer token counts: they are normalized to null.
     await expect(client.listRoutingHistory()).resolves.toEqual([
-      { ...entry, attempts: [{ ...entry.attempts[0], modelId: null }] },
+      { ...entry, inputTokens: null, cacheReadTokens: null, cacheWriteTokens: null, attempts: [{ ...entry.attempts[0], modelId: null }] },
     ]);
     expect(fetchMock).toHaveBeenCalledWith("/api/routing-history?limit=50", expect.anything());
   });
@@ -411,6 +411,9 @@ describe("HttpApiClient", () => {
       servedByGatewayName: "Primary",
       modelUsed: "model-b",
       tokensUsed: 12,
+      inputTokens: 1000,
+      cacheReadTokens: 0,
+      cacheWriteTokens: null,
       durationMs: 40,
       attempts: [
         { order: 1, gatewayId: "gw-1", gatewayName: "Primary", providerType: "api-key", succeeded: false, failureMessage: "HTTP 404", modelId: "model-a" },
@@ -442,6 +445,51 @@ describe("HttpApiClient", () => {
     expect(error).toBeInstanceOf(ApiError);
     expect((error as ApiError).problem.title).toBe("Malformed response");
     expect((error as ApiError).message).toContain("GET /api/routing-history");
+  });
+
+  it("rejects routing history entries with non-numeric token counts", async () => {
+    const entry = {
+      id: "h-1",
+      occurredAt: "2026-06-01T12:00:00Z",
+      outcome: "succeeded",
+      servedByGatewayName: "Primary",
+      modelUsed: "m",
+      durationMs: 10,
+      attempts: [],
+      cacheReadTokens: "5000",
+    };
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(jsonResponse([entry])));
+
+    await expect(client.listRoutingHistory()).rejects.toThrow("GET /api/routing-history");
+  });
+
+  describe("getUsage", () => {
+    const totals = { requests: 12, inputTokens: 1000, cacheReadTokens: 5000, cacheWriteTokens: 200, outputTokens: 900 };
+    const gateway = { gatewayId: "gw-1", gatewayName: "8token", ...totals, models: [{ modelId: "claude-opus-5-5", ...totals }] };
+    const report = { days: 7, from: "2026-12-19", to: "2026-12-25", gateways: [gateway] };
+
+    it("requests the period and returns the report", async () => {
+      const fetchMock = vi.fn().mockResolvedValue(jsonResponse(report));
+      vi.stubGlobal("fetch", fetchMock);
+
+      await expect(client.getUsage(7)).resolves.toEqual(report);
+      expect(fetchMock).toHaveBeenCalledWith("/api/usage?days=7", expect.anything());
+    });
+
+    it.each([
+      ["a list", []],
+      ["no gateways", { ...report, gateways: undefined }],
+      ["a gateway without a token count", { ...report, gateways: [{ ...gateway, outputTokens: undefined }] }],
+      ["a gateway without models", { ...report, gateways: [{ ...gateway, models: null }] }],
+      ["a model with a text count", { ...report, gateways: [{ ...gateway, models: [{ modelId: "m", ...totals, requests: "12" }] }] }],
+    ])("rejects %s", async (_label, body) => {
+      vi.stubGlobal("fetch", vi.fn().mockResolvedValue(jsonResponse(body)));
+
+      const error = await client.getUsage(7).catch((e: unknown) => e);
+      expect(error).toBeInstanceOf(ApiError);
+      expect((error as ApiError).problem.title).toBe("Malformed response");
+      expect((error as ApiError).message).toContain("GET /api/usage");
+    });
   });
 
   it("rejects a non-object single gateway payload", async () => {

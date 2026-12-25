@@ -5,11 +5,12 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ApiError, apiClient } from "../api/client";
 import type { RoutingAttempt, RoutingHistoryEntry } from "../api/types";
+import { emptyUsage } from "../testing/appHarness";
 import { HistoryPage } from "./HistoryPage";
 
 vi.mock("../api/client", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../api/client")>()),
-  apiClient: { listRoutingHistory: vi.fn() },
+  apiClient: { listRoutingHistory: vi.fn(), getUsage: vi.fn() },
 }));
 
 const listRoutingHistory = vi.mocked(apiClient.listRoutingHistory);
@@ -36,6 +37,9 @@ function entry(overrides: Partial<RoutingHistoryEntry> = {}): RoutingHistoryEntr
     servedByGatewayName: "Alpha",
     modelUsed: "claude-fable-5-2",
     tokensUsed: 120,
+    inputTokens: null,
+    cacheReadTokens: null,
+    cacheWriteTokens: null,
     durationMs: 840,
     attempts: [attempt()],
     ...overrides,
@@ -90,6 +94,7 @@ function rowFor(occurredAt: string): HTMLElement {
 
 beforeEach(() => {
   listRoutingHistory.mockReset();
+  vi.mocked(apiClient.getUsage).mockImplementation(async (days) => emptyUsage(days));
 });
 
 describe("HistoryPage states", () => {
@@ -281,10 +286,9 @@ describe("HistoryPage attempt details", () => {
     renderHistory();
 
     await screen.findByRole("list", { name: "History" });
-    await user.tab();
     const toggle = screen.getByRole("button", { expanded: false });
-    // Refresh is first in tab order; the row toggle follows.
-    await user.tab();
+    // Refresh is first in tab order, then the three usage periods; the row toggle follows.
+    for (let stop = 0; stop < 5; stop += 1) await user.tab();
     expect(toggle).toHaveFocus();
     await user.keyboard("{Enter}");
     expect(toggle).toHaveAttribute("aria-expanded", "true");

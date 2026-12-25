@@ -28,6 +28,7 @@ import type {
   ProviderTypeInfo,
   RoutingHistoryEntry,
   UpdateGatewayConfigurationRequest,
+  UsageReport,
 } from "./types";
 
 function firstMessage(problem: ProblemDetails, status: number): string {
@@ -317,10 +318,13 @@ function isRoutingAttemptLike(value: unknown): boolean {
   );
 }
 
-/** Older backends omit the attempt's model. */
+/** Older backends omit the input and cache tokens and the attempt's model. */
 function normalizeHistoryEntry(entry: RoutingHistoryEntry): RoutingHistoryEntry {
   return {
     ...entry,
+    inputTokens: entry.inputTokens ?? null,
+    cacheReadTokens: entry.cacheReadTokens ?? null,
+    cacheWriteTokens: entry.cacheWriteTokens ?? null,
     attempts: entry.attempts.map((attempt) => ({ ...attempt, modelId: attempt.modelId ?? null })),
   };
 }
@@ -334,9 +338,56 @@ function isRoutingHistoryEntryLike(value: unknown): boolean {
     (candidate.outcome === "succeeded" || candidate.outcome === "failed") &&
     isStringOrNull(candidate.servedByGatewayName) &&
     isStringOrNull(candidate.modelUsed) &&
+    isNumberNullOrMissing(candidate.inputTokens) &&
+    isNumberNullOrMissing(candidate.cacheReadTokens) &&
+    isNumberNullOrMissing(candidate.cacheWriteTokens) &&
     typeof candidate.durationMs === "number" &&
     Array.isArray(candidate.attempts) &&
     candidate.attempts.every(isRoutingAttemptLike)
+  );
+}
+
+function isNumberNullOrMissing(value: unknown): boolean {
+  return value === undefined || isNumberOrNull(value);
+}
+
+function hasUsageTotals(candidate: Record<string, unknown>): boolean {
+  return (
+    typeof candidate.requests === "number" &&
+    typeof candidate.inputTokens === "number" &&
+    typeof candidate.cacheReadTokens === "number" &&
+    typeof candidate.cacheWriteTokens === "number" &&
+    typeof candidate.outputTokens === "number"
+  );
+}
+
+function isModelUsageLike(value: unknown): boolean {
+  if (value === null || typeof value !== "object") return false;
+  const candidate = value as Record<string, unknown>;
+  return typeof candidate.modelId === "string" && hasUsageTotals(candidate);
+}
+
+function isGatewayUsageLike(value: unknown): boolean {
+  if (value === null || typeof value !== "object") return false;
+  const candidate = value as Record<string, unknown>;
+  return (
+    typeof candidate.gatewayId === "string" &&
+    typeof candidate.gatewayName === "string" &&
+    hasUsageTotals(candidate) &&
+    Array.isArray(candidate.models) &&
+    candidate.models.every(isModelUsageLike)
+  );
+}
+
+function isUsageReportLike(value: unknown): value is UsageReport {
+  if (value === null || typeof value !== "object") return false;
+  const candidate = value as Record<string, unknown>;
+  return (
+    typeof candidate.days === "number" &&
+    typeof candidate.from === "string" &&
+    typeof candidate.to === "string" &&
+    Array.isArray(candidate.gateways) &&
+    candidate.gateways.every(isGatewayUsageLike)
   );
 }
 
@@ -722,6 +773,15 @@ export class HttpApiClient {
       );
     }
     return (body as RoutingHistoryEntry[]).map(normalizeHistoryEntry);
+  }
+
+  /** Token usage per gateway over the last `days` UTC days (1 to 90), today included. */
+  async getUsage(days: number): Promise<UsageReport> {
+    const { status, body } = await requestRaw(`${BASE}/usage?days=${encodeURIComponent(String(days))}`);
+    if (!isUsageReportLike(body)) {
+      throw malformedResponse(status, "GET /api/usage", "a usage report per gateway");
+    }
+    return body;
   }
 
   /**

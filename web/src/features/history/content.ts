@@ -17,6 +17,28 @@ export const historyContent = {
   attemptsLabel: "Attempts in the order tried",
   attemptOk: "ok",
   attemptFailed: "failed",
+  tokens: {
+    input: (count: string) => `Input ${count}`,
+    cacheRead: (count: string) => `Cache read ${count}`,
+    cacheWrite: (count: string) => `Cache write ${count}`,
+    output: (count: string) => `Output ${count}`,
+  },
+  usage: {
+    heading: "Usage by gateway",
+    caption: "Days are counted in UTC.",
+    periodLabel: "Period",
+    periods: { 1: "Today", 7: "7 days", 30: "30 days" },
+    columns: {
+      gateway: "Gateway",
+      requests: "Requests",
+      inputTokens: "Input",
+      cacheReadTokens: "Cache read",
+      cacheWriteTokens: "Cache write",
+      outputTokens: "Output",
+    },
+    total: "Total",
+    empty: "No usage recorded in this period.",
+  },
   empty: {
     title: "No prompts routed yet",
     description:

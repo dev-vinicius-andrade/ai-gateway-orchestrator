@@ -97,6 +97,13 @@
   padding: var(--space-3) var(--space-4) var(--space-4);
 }
 
+.history-row__tokens {
+  margin: var(--space-3) 0 0;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-muted);
+}
+
 .history-attempts {
   list-style: none;
   margin: 0;
@@ -175,4 +182,126 @@
   .history-attempt__provider {
     grid-column: 2;
   }
+}
+
+/* Token usage per gateway, above the history list. */
+.usage {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.usage__header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3) var(--space-4);
+}
+
+.usage__heading {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-secondary);
+}
+
+.usage__caption,
+.usage__empty {
+  margin: 0;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.usage__empty {
+  font-size: 13px;
+}
+
+.usage__periods {
+  display: flex;
+  gap: var(--space-2);
+}
+
+.usage__period[aria-pressed="true"] {
+  background: var(--accent-muted);
+  border-color: var(--accent);
+}
+
+.usage-table__scroll {
+  overflow-x: auto;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+}
+
+.usage-table__scroll:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.usage-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+.usage-table th,
+.usage-table td {
+  padding: var(--space-3) var(--space-4);
+  text-align: left;
+  vertical-align: top;
+  border-top: 1px solid var(--border);
+  white-space: nowrap;
+}
+
+.usage-table thead th {
+  border-top: 0;
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
+}
+
+.usage-table tbody th,
+.usage-table tfoot th {
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.usage-table .usage-table__number {
+  text-align: right;
+}
+
+.usage-table td.usage-table__number {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  color: var(--text-secondary);
+}
+
+.usage-table tfoot td.usage-table__number {
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.usage-table__model {
+  display: block;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--text-muted);
+}
+
+.usage-table .usage-table__model-row th,
+.usage-table .usage-table__model-row td {
+  padding-top: 0;
+  border-top: 0;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.usage-table .usage-table__model-row th {
+  padding-left: var(--space-8);
 }
